@@ -4,6 +4,8 @@ import com.lostguilds.chest.DeathChestListener;
 import com.lostguilds.chest.GuildChestManager;
 import com.lostguilds.command.GuildChatCommand;
 import com.lostguilds.command.GuildCommand;
+import com.lostguilds.function.GuildFunctionListener;
+import com.lostguilds.function.GuildFunctionService;
 import com.lostguilds.protection.BaseProtectionListener;
 import com.lostguilds.service.GuildManager;
 import com.lostguilds.service.GuildSettings;
@@ -28,6 +30,7 @@ public final class LostGuildsPlugin extends JavaPlugin {
     private GuildChestManager chestManager;
     private PlatformUI platformUI;
     private BossBarAnnouncementManager bossBarManager;
+    private GuildFunctionService functionService;
 
     @Override
     public void onEnable() {
@@ -61,6 +64,7 @@ public final class LostGuildsPlugin extends JavaPlugin {
         platformUI = new PlatformUI(this, guildManager, visualManager, chestManager);
 
         bossBarManager = new BossBarAnnouncementManager(this, visualManager);
+        functionService = new GuildFunctionService(this, guildManager, visualManager);
 
         getServer().getPluginManager().registerEvents(new ChatListener(guildManager, visualManager), this);
         getServer().getPluginManager().registerEvents(platformUI.getJavaGui(), this);
@@ -68,6 +72,7 @@ public final class LostGuildsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new BaseProtectionListener(this, guildManager, visualManager), this);
         getServer().getPluginManager().registerEvents(new DeathChestListener(this, guildManager, visualManager), this);
         getServer().getPluginManager().registerEvents(bossBarManager, this);
+        getServer().getPluginManager().registerEvents(new GuildFunctionListener(this, guildManager, functionService), this);
 
         GuildCommand guildCommand = new GuildCommand(this, guildManager, visualManager, platformUI);
         PluginCommand cmd = getCommand("guild");
@@ -105,11 +110,15 @@ public final class LostGuildsPlugin extends JavaPlugin {
         }
 
         visualManager.refreshAllOnline();
+        functionService.start();
         getLogger().info("LostGuilds ativado com sucesso (" + guildManager.getAllGuilds().size() + " guildas carregadas).");
     }
 
     @Override
     public void onDisable() {
+        if (functionService != null) {
+            functionService.shutdown();
+        }
         if (bossBarManager != null) {
             bossBarManager.shutdown();
         }
@@ -136,6 +145,9 @@ public final class LostGuildsPlugin extends JavaPlugin {
         if (bossBarManager != null) {
             bossBarManager.reload();
         }
+        if (functionService != null) {
+            functionService.reload();
+        }
     }
 
     private GuildSettings readSettings() {
@@ -148,7 +160,8 @@ public final class LostGuildsPlugin extends JavaPlugin {
                 getConfig().getInt("guild.invite-expire-seconds", 120),
                 getConfig().getBoolean("base-protection.enabled", true),
                 getConfig().getInt("base-protection.radius", 100),
-                getConfig().getBoolean("base-protection.prevent-overlapping-homes", true)
+                getConfig().getBoolean("base-protection.prevent-overlapping-homes", true),
+                getConfig().getInt("guild-functions.cooldown-after-approval-seconds", 0)
         );
     }
 }

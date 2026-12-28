@@ -2,6 +2,8 @@ package com.lostguilds.storage;
 
 import com.lostguilds.model.Guild;
 import com.lostguilds.model.GuildColor;
+import com.lostguilds.model.GuildFunction;
+import com.lostguilds.model.GuildFunctionRequest;
 import com.lostguilds.model.GuildHome;
 import com.lostguilds.model.GuildMember;
 import com.lostguilds.model.GuildRelationType;
@@ -63,7 +65,19 @@ public final class GuildStorage {
                         guild_id TEXT NOT NULL,
                         last_name TEXT NOT NULL,
                         role TEXT NOT NULL,
+                        function_role TEXT NOT NULL DEFAULT 'NONE',
                         joined_at INTEGER NOT NULL,
+                        FOREIGN KEY (guild_id) REFERENCES guilds(id) ON DELETE CASCADE
+                    );
+                    """);
+            migrateMembersSchema(stmt);
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS guild_function_requests (
+                        player_uuid TEXT PRIMARY KEY,
+                        guild_id TEXT NOT NULL,
+                        player_name TEXT NOT NULL,
+                        requested_function TEXT NOT NULL,
+                        requested_at INTEGER NOT NULL,
                         FOREIGN KEY (guild_id) REFERENCES guilds(id) ON DELETE CASCADE
                     );
                     """);
@@ -117,7 +131,7 @@ public final class GuildStorage {
         }
 
         try (Statement stmt = connection.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT player_uuid, guild_id, last_name, role, joined_at FROM guild_members")) {
+             ResultSet rs = stmt.executeQuery("SELECT player_uuid, guild_id, last_name, role, function_role, joined_at FROM guild_members")) {
             while (rs.next()) {
                 UUID guildId = UUID.fromString(rs.getString("guild_id"));
                 Guild guild = guilds.get(guildId);
@@ -127,8 +141,9 @@ public final class GuildStorage {
                 UUID playerUuid = UUID.fromString(rs.getString("player_uuid"));
                 String lastName = rs.getString("last_name");
                 GuildRole role = GuildRole.fromNameOrDefault(rs.getString("role"));
+                GuildFunction functionRole = GuildFunction.fromNameOrDefault(rs.getString("function_role"));
                 long joinedAt = rs.getLong("joined_at");
-                guild.addMember(new GuildMember(playerUuid, lastName, role, joinedAt));
+                guild.addMember(new GuildMember(playerUuid, lastName, role, functionRole, joinedAt));
             }
         }
 
@@ -151,12 +166,13 @@ public final class GuildStorage {
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = connection.prepareStatement(
-                    "INSERT INTO guild_members (player_uuid, guild_id, last_name, role, joined_at) VALUES (?, ?, ?, ?, ?)")) {
+                    "INSERT INTO guild_members (player_uuid, guild_id, last_name, role, function_role, joined_at) VALUES (?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, leader.getUuid().toString());
                 ps.setString(2, guild.getId().toString());
                 ps.setString(3, leader.getLastKnownName());
                 ps.setString(4, leader.getRole().name());
-                ps.setLong(5, leader.getJoinedAt());
+                ps.setString(5, leader.getFunctionRole().name());
+                ps.setLong(6, leader.getJoinedAt());
                 ps.executeUpdate();
             }
             connection.commit();
@@ -219,6 +235,18 @@ public final class GuildStorage {
         }
     }
 
+    private void migrateMembersSchema(Statement stmt) throws SQLException {
+        java.util.Set<String> columns = new java.util.HashSet<>();
+        try (ResultSet rs = stmt.executeQuery("PRAGMA table_info(guild_members)")) {
+            while (rs.next()) {
+                columns.add(rs.getString("name").toLowerCase());
+            }
+        }
+        if (!columns.contains("function_role")) {
+            stmt.execute("ALTER TABLE guild_members ADD COLUMN function_role TEXT NOT NULL DEFAULT 'NONE';");
+        }
+    }
+
     public synchronized void deleteGuild(UUID guildId) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement("DELETE FROM guilds WHERE id = ?")) {
             ps.setString(1, guildId.toString());
@@ -228,18 +256,20 @@ public final class GuildStorage {
 
     public synchronized void upsertMember(UUID guildId, GuildMember member) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement("""
-                INSERT INTO guild_members (player_uuid, guild_id, last_name, role, joined_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO guild_members (player_uuid, guild_id, last_name, role, function_role, joined_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(player_uuid) DO UPDATE SET
                     guild_id = excluded.guild_id,
                     last_name = excluded.last_name,
-                    role = excluded.role
+                    role = excluded.role,
+                    function_role = excluded.function_role
                 """)) {
             ps.setString(1, member.getUuid().toString());
             ps.setString(2, guildId.toString());
             ps.setString(3, member.getLastKnownName());
             ps.setString(4, member.getRole().name());
-            ps.setLong(5, member.getJoinedAt());
+            ps.setString(5, member.getFunctionRole().name());
+            ps.setLong(6, member.getJoinedAt());
             ps.executeUpdate();
         }
     }
@@ -333,6 +363,51 @@ public final class GuildStorage {
             ps.setString(2, targetGuildId.toString());
             ps.setString(3, type.name());
             ps.setLong(4, System.currentTimeMillis());
+            ps.executeUpdate();
+        }
+    }
+
+    public synchronized Map<UUID, Map<UUID, GuildFunctionRequest>> loadAllFunctionRequests() throws SQLException {
+        Map<UUID, Map<UUID, GuildFunctionRequest>> result = new HashMap<>();
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery(
+                     "SELECT player_uuid, guild_id, player_name, requested_function, requested_at FROM guild_function_requests")) {
+            while (rs.next()) {
+                UUID playerUuid = UUID.fromString(rs.getString("player_uuid"));
+                UUID guildId = UUID.fromString(rs.getString("guild_id"));
+                String playerName = rs.getString("player_name");
+                GuildFunction requestedFunction = GuildFunction.fromNameOrDefault(rs.getString("requested_function"));
+                long requestedAt = rs.getLong("requested_at");
+                GuildFunctionRequest req = new GuildFunctionRequest(playerUuid, guildId, playerName, requestedFunction, requestedAt);
+                result.computeIfAbsent(guildId, ignored -> new HashMap<>()).put(playerUuid, req);
+            }
+        }
+        return result;
+    }
+
+    public synchronized void upsertFunctionRequest(GuildFunctionRequest request) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("""
+                INSERT INTO guild_function_requests (player_uuid, guild_id, player_name, requested_function, requested_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(player_uuid) DO UPDATE SET
+                    guild_id = excluded.guild_id,
+                    player_name = excluded.player_name,
+                    requested_function = excluded.requested_function,
+                    requested_at = excluded.requested_at
+                """)) {
+            ps.setString(1, request.playerUuid().toString());
+            ps.setString(2, request.guildId().toString());
+            ps.setString(3, request.playerName());
+            ps.setString(4, request.requestedFunction().name());
+            ps.setLong(5, request.requestedAt());
+            ps.executeUpdate();
+        }
+    }
+
+    public synchronized void deleteFunctionRequest(UUID playerUuid) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "DELETE FROM guild_function_requests WHERE player_uuid = ?")) {
+            ps.setString(1, playerUuid.toString());
             ps.executeUpdate();
         }
     }

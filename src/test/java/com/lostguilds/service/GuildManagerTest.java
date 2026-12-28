@@ -2,6 +2,8 @@ package com.lostguilds.service;
 
 import com.lostguilds.model.Guild;
 import com.lostguilds.model.GuildColor;
+import com.lostguilds.model.GuildFunction;
+import com.lostguilds.model.GuildFunctionRequest;
 import com.lostguilds.model.GuildHome;
 import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildRelationType;
@@ -274,5 +276,96 @@ class GuildManagerTest {
         // Clearing home removes from cache
         assertTrue(manager.clearHome(leaderA).success());
         assertTrue(manager.getGuildProtecting("world", 0, 0).isEmpty());
+    }
+
+    @Test
+    void strictHierarchyPreventsOfficerFromAlteringLeaderOrOtherOfficer() {
+        UUID leader = UUID.randomUUID();
+        UUID officerA = UUID.randomUUID();
+        UUID officerB = UUID.randomUUID();
+        UUID member = UUID.randomUUID();
+
+        Guild guild = manager.createGuild(leader, "Lider", "Ordem", "ORD", GuildColor.GOLD).value();
+        manager.invitePlayer(leader, "Lider", officerA, "OficialA");
+        manager.acceptInvite(officerA, "OficialA", guild.getId());
+        manager.invitePlayer(leader, "Lider", officerB, "OficialB");
+        manager.acceptInvite(officerB, "OficialB", guild.getId());
+        manager.invitePlayer(leader, "Lider", member, "Membro");
+        manager.acceptInvite(member, "Membro", guild.getId());
+
+        assertTrue(manager.setMemberRole(leader, officerA, GuildRole.OFFICER).success());
+        assertTrue(manager.setMemberRole(leader, officerB, GuildRole.OFFICER).success());
+
+        // Officer cannot kick another Officer or Leader
+        assertFalse(manager.kickMember(officerA, officerB).success());
+        assertFalse(manager.kickMember(officerA, leader).success());
+
+        // Officer cannot promote or demote anyone (including Member, Officer, or Leader)
+        assertFalse(manager.setMemberRole(officerA, member, GuildRole.OFFICER).success());
+        assertFalse(manager.setMemberRole(officerA, officerB, GuildRole.MEMBER).success());
+        assertFalse(manager.setMemberRole(officerA, leader, GuildRole.MEMBER).success());
+
+        // Officer cannot set, approve, or reject functions
+        assertFalse(manager.setMemberFunction(officerA, member, GuildFunction.MINER).success());
+        assertFalse(manager.setMemberFunction(officerA, officerA, GuildFunction.MINER).success());
+        assertTrue(manager.requestFunction(member, GuildFunction.FARMER).success());
+        assertFalse(manager.approveFunctionRequest(officerA, member).success());
+        assertFalse(manager.rejectFunctionRequest(officerA, member).success());
+
+        // Officer can kick regular Member
+        assertTrue(manager.kickMember(officerA, member).success());
+        assertTrue(manager.getPendingFunctionRequests(guild.getId()).isEmpty());
+    }
+
+    @Test
+    void functionRequestApprovalAndDirectSetPersistInSqlite() throws Exception {
+        UUID leader = UUID.randomUUID();
+        UUID officer = UUID.randomUUID();
+        UUID member = UUID.randomUUID();
+
+        Guild guild = manager.createGuild(leader, "Lider", "Guardioes", "GRD", GuildColor.AQUA).value();
+        manager.invitePlayer(leader, "Lider", officer, "Oficial");
+        manager.acceptInvite(officer, "Oficial", guild.getId());
+        manager.setMemberRole(leader, officer, GuildRole.OFFICER);
+        manager.invitePlayer(leader, "Lider", member, "Membro");
+        manager.acceptInvite(member, "Membro", guild.getId());
+
+        // Default function is NONE
+        assertEquals(GuildFunction.NONE, manager.getMemberFunction(member));
+        assertEquals(GuildFunction.NONE, manager.getMemberFunction(officer));
+
+        // Member and Officer can request a function
+        OperationResult<GuildFunctionRequest> reqMember = manager.requestFunction(member, GuildFunction.MINER);
+        assertTrue(reqMember.success());
+        OperationResult<GuildFunctionRequest> reqOfficer = manager.requestFunction(officer, GuildFunction.SENTINEL);
+        assertTrue(reqOfficer.success());
+        assertEquals(2, manager.getPendingFunctionRequests(guild.getId()).size());
+
+        // Reload from SQLite and verify pending requests persisted
+        GuildManager reloaded = new GuildManager(storage, GuildSettings.defaults());
+        reloaded.load();
+        assertEquals(2, reloaded.getPendingFunctionRequests(guild.getId()).size());
+
+        // Leader approves member's request and rejects officer's request
+        assertTrue(reloaded.approveFunctionRequest(leader, member).success());
+        assertTrue(reloaded.rejectFunctionRequest(leader, officer).success());
+        assertEquals(GuildFunction.MINER, reloaded.getMemberFunction(member));
+        assertEquals(GuildFunction.NONE, reloaded.getMemberFunction(officer));
+        assertTrue(reloaded.getPendingFunctionRequests(guild.getId()).isEmpty());
+
+        // Leader can directly set own function and officer's function
+        assertTrue(reloaded.setMemberFunction(leader, leader, GuildFunction.BLACKSMITH).success());
+        assertTrue(reloaded.setMemberFunction(leader, officer, GuildFunction.ALCHEMIST).success());
+
+        // Reload again and verify assigned functions persisted
+        GuildManager reloaded2 = new GuildManager(storage, GuildSettings.defaults());
+        reloaded2.load();
+        assertEquals(GuildFunction.MINER, reloaded2.getMemberFunction(member));
+        assertEquals(GuildFunction.BLACKSMITH, reloaded2.getMemberFunction(leader));
+        assertEquals(GuildFunction.ALCHEMIST, reloaded2.getMemberFunction(officer));
+
+        // Cooldown prevents immediate re-request after approval on the active manager instance
+        reloaded.updateSettings(new GuildSettings(3, 24, 2, 5, 30, 120, true, 100, true, 60));
+        assertFalse(reloaded.requestFunction(member, GuildFunction.FARMER).success());
     }
 }

@@ -7,7 +7,8 @@ O plugin exibe a tag colorida da guilda no chat, acima da cabeça do jogador e n
 
 ## O que tem no plugin
 
-- Criação e gerenciamento de guildas com nome, tag (2 a 5 caracteres), 12 opções de cor e cargos (Líder, Oficial e Membro).
+- Criação e gerenciamento de guildas com nome, tag (2 a 5 caracteres), 12 opções de cor e hierarquia rígida de 3 cargos (Líder, Oficial e Membro).
+- **1 Cargo de Hierarquia + 1 Cargo de Função:** cada membro pode ter uma função opcional (`Construtor`, `Sentinela`, `Fazendeiro`, `Caçador`, `Minerador`, `Alquimista`, `Ferreiro`) com benefícios ativos apenas dentro da Safe Area da própria base e troca mediante aprovação do Líder.
 - Bandeira da guilda: o líder segura qualquer bandeira feita no tear e salva ela como bandeira oficial da guilda.
 - Baú da guilda (`/g chest`): inventário compartilhado de 27 slots salvo em SQLite, com travas contra duplicação.
 - Base da guilda (`/g sethome` / `/g home`): o líder salva as coordenadas da base para os membros consultarem (apenas exibição de coordenadas, sem teleporte).
@@ -45,6 +46,7 @@ Se você preferir formatar o chat ou o TAB com outro plugin (EssentialsChat, LPC
 | `/g diplomacia` | Abre o menu de diplomacia |
 | `/g promover` / `/g rebaixar` / `/g expulsar <membro>` | Gerencia cargos e membros |
 | `/g transferir <membro>` | Passa a liderança para outro membro |
+| `/g funcao [pedir\|definir\|aprovar\|recusar]` | Abre o menu de funções, solicita troca ou gerencia funções (Líder) |
 | `/g info [tag]` / `/g listar` | Mostra informações de uma guilda ou lista todas |
 | `/g sair` / `/g desfazer` | Sai ou apaga a guilda |
 | `/gc [mensagem]` | Envia mensagem no chat da guilda ou alterna o modo chat da guilda |
@@ -59,6 +61,7 @@ Se você preferir formatar o chat ou o TAB com outro plugin (EssentialsChat, LPC
 - `%lostguilds_name%` (nome da guilda)
 - `%lostguilds_color%` (código de cor da guilda)
 - `%lostguilds_role%` (cargo do jogador)
+- `%lostguilds_function%` (função do jogador na guilda)
 - `%lostguilds_members%` (quantidade de membros)
 - `%lostguilds_allies%` (quantidade de guildas aliadas)
 - `%lostguilds_rivals%` (quantidade de guildas rivais)

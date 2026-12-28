@@ -3,6 +3,8 @@ package com.lostguilds.command;
 import com.lostguilds.LostGuildsPlugin;
 import com.lostguilds.model.Guild;
 import com.lostguilds.model.GuildColor;
+import com.lostguilds.model.GuildFunction;
+import com.lostguilds.model.GuildFunctionRequest;
 import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildMember;
 import com.lostguilds.model.GuildRelationType;
@@ -29,7 +31,7 @@ import java.util.UUID;
 public final class GuildCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBCOMMANDS = List.of(
             "criar", "convidar", "aceitar", "recusar", "sair", "expulsar",
-            "promover", "rebaixar", "transferir", "tag", "cor", "renomear",
+            "promover", "rebaixar", "transferir", "funcao", "tag", "cor", "renomear",
             "bandeira", "chest", "bau", "sethome", "home", "delhome",
             "aliada", "rival", "neutra", "diplomacia",
             "info", "listar", "desfazer", "chat", "ajuda", "reload"
@@ -86,6 +88,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
             case "promover", "promote" -> handleRoleChange(player, args, GuildRole.OFFICER);
             case "rebaixar", "demote" -> handleRoleChange(player, args, GuildRole.MEMBER);
             case "transferir", "transfer" -> handleTransfer(player, args);
+            case "funcao", "função", "funcoes", "funções", "function", "functions" -> handleFunction(player, args);
             case "tag" -> handleTag(player, args);
             case "cor", "color" -> handleColor(player, args);
             case "renomear", "rename" -> handleRename(player, args);
@@ -411,6 +414,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         visualManager.sendRaw(player, "  &e/guild sethome &7| &e/guild home &7| &e/guild delhome &7- Coordenadas da base (sem TP)");
         visualManager.sendRaw(player, "  &e/guild aliada/rival/neutra <tag> &7| &e/guild diplomacia");
         visualManager.sendRaw(player, "  &e/guild promover/rebaixar/expulsar <membro>");
+        visualManager.sendRaw(player, "  &e/guild funcao [pedir|definir|aprovar|recusar] &7- Funções da guilda");
         visualManager.sendRaw(player, "  &e/guild transferir <membro> &7- Passa a liderança");
         visualManager.sendRaw(player, "  &e/guild info [tag] &7| &e/guild listar &7| &e/guild sair");
         visualManager.sendRaw(player, "  &e/gc [mensagem] &7- Chat da guilda (ou ativa/desativa)");
@@ -469,9 +473,159 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
                 case "bandeira", "banner" -> List.of("definir", "pegar", "remover").stream()
                         .filter(s -> s.startsWith(current))
                         .toList();
+                case "funcao", "função", "funcoes", "funções", "function", "functions" -> {
+                    boolean isLeader = guildManager.getGuildOf(player.getUniqueId())
+                            .flatMap(g -> g.getMember(player.getUniqueId()))
+                            .map(m -> m.getRole() == GuildRole.LEADER)
+                            .orElse(false);
+                    List<String> opts = isLeader
+                            ? List.of("pedir", "definir", "aprovar", "recusar")
+                            : List.of("pedir");
+                    yield opts.stream().filter(s -> s.startsWith(current)).toList();
+                }
                 default -> List.of();
             };
         }
+        if (args.length == 3 && (sub.equals("funcao") || sub.equals("função") || sub.equals("function"))) {
+            String action = args[1].toLowerCase(Locale.ROOT);
+            if (action.equals("pedir")) {
+                return GuildFunction.selectableValues().stream()
+                        .map(f -> f.getDisplayName().toLowerCase(Locale.ROOT))
+                        .filter(n -> n.startsWith(current))
+                        .toList();
+            }
+            if (action.equals("definir")) {
+                return guildManager.getGuildOf(player.getUniqueId())
+                        .map(g -> g.getMembers().stream()
+                                .map(GuildMember::getLastKnownName)
+                                .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(current))
+                                .toList())
+                        .orElse(List.of());
+            }
+            if (action.equals("aprovar") || action.equals("recusar")) {
+                return guildManager.getGuildOf(player.getUniqueId())
+                        .map(g -> guildManager.getPendingFunctionRequests(g.getId()).stream()
+                                .map(GuildFunctionRequest::playerName)
+                                .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(current))
+                                .toList())
+                        .orElse(List.of());
+            }
+        }
+        if (args.length == 4 && (sub.equals("funcao") || sub.equals("função") || sub.equals("function"))
+                && args[1].equalsIgnoreCase("definir")) {
+            List<String> names = new java.util.ArrayList<>();
+            names.add("nenhum");
+            for (GuildFunction f : GuildFunction.selectableValues()) {
+                names.add(f.getDisplayName().toLowerCase(Locale.ROOT));
+            }
+            return names.stream().filter(n -> n.startsWith(current)).toList();
+        }
         return List.of();
+    }
+
+    private void handleFunction(Player player, String[] args) {
+        Optional<Guild> guildOpt = guildManager.getGuildOf(player.getUniqueId());
+        if (guildOpt.isEmpty()) {
+            visualManager.send(player, "&cVocê não está em nenhuma guilda.");
+            return;
+        }
+        Guild guild = guildOpt.get();
+        if (args.length == 1) {
+            platformUI.openFunctions(player);
+            return;
+        }
+        String action = args[1].toLowerCase(Locale.ROOT);
+        switch (action) {
+            case "pedir", "solicitar", "request" -> {
+                if (args.length < 3) {
+                    String list = String.join("&7, ", GuildFunction.selectableValues().stream()
+                            .map(f -> f.getColorCode() + f.getDisplayName()).toList());
+                    visualManager.send(player, "&eUso: &f/guild funcao pedir <função>");
+                    visualManager.send(player, "&7Funções: " + list);
+                    return;
+                }
+                Optional<GuildFunction> funcOpt = GuildFunction.parse(args[2]);
+                if (funcOpt.isEmpty() || funcOpt.get() == GuildFunction.NONE) {
+                    visualManager.send(player, "&cFunção inválida. Use &f/guild funcao &cpara ver as opções.");
+                    return;
+                }
+                OperationResult<GuildFunctionRequest> res = guildManager.requestFunction(player.getUniqueId(), funcOpt.get());
+                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                if (res.success()) {
+                    platformUI.notifyFunctionRequestToLeader(guild, res.value());
+                }
+            }
+            case "definir", "set", "setar" -> {
+                if (args.length < 4) {
+                    visualManager.send(player, "&eUso: &f/guild funcao definir <jogador> <função|nenhum>");
+                    return;
+                }
+                Optional<GuildMember> targetOpt = findMemberByName(guild, args[2]);
+                if (targetOpt.isEmpty()) {
+                    visualManager.send(player, "&cMembro &f" + args[2] + " &cnão encontrado na guilda.");
+                    return;
+                }
+                Optional<GuildFunction> funcOpt = GuildFunction.parse(args[3]);
+                if (funcOpt.isEmpty()) {
+                    visualManager.send(player, "&cFunção inválida. Use &fnenhum &cou o nome de uma função válida.");
+                    return;
+                }
+                OperationResult<GuildMember> res = guildManager.setMemberFunction(
+                        player.getUniqueId(), targetOpt.get().getUuid(), funcOpt.get());
+                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                if (res.success()) {
+                    Player targetOnline = Bukkit.getPlayer(targetOpt.get().getUuid());
+                    if (targetOnline != null && !targetOnline.getUniqueId().equals(player.getUniqueId())) {
+                        String msg = funcOpt.get() == GuildFunction.NONE
+                                ? "&eO Líder removeu sua função na guilda."
+                                : "&aO Líder definiu sua função como " + funcOpt.get().getColorCode() + funcOpt.get().getDisplayName() + "&a!";
+                        visualManager.send(targetOnline, msg);
+                    }
+                }
+            }
+            case "aprovar", "approve" -> {
+                if (args.length < 3) {
+                    visualManager.send(player, "&eUso: &f/guild funcao aprovar <jogador>");
+                    return;
+                }
+                Optional<GuildMember> targetOpt = findMemberByName(guild, args[2]);
+                if (targetOpt.isEmpty()) {
+                    visualManager.send(player, "&cMembro &f" + args[2] + " &cnão encontrado na guilda.");
+                    return;
+                }
+                OperationResult<GuildMember> res = guildManager.approveFunctionRequest(
+                        player.getUniqueId(), targetOpt.get().getUuid());
+                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                if (res.success()) {
+                    Player targetOnline = Bukkit.getPlayer(targetOpt.get().getUuid());
+                    if (targetOnline != null && !targetOnline.getUniqueId().equals(player.getUniqueId())) {
+                        GuildFunction assigned = res.value().getFunctionRole();
+                        visualManager.send(targetOnline, "&aSua solicitação de função foi aprovada! Agora você é "
+                                + assigned.getColorCode() + assigned.getDisplayName() + "&a.");
+                    }
+                }
+            }
+            case "recusar", "reject", "negar" -> {
+                if (args.length < 3) {
+                    visualManager.send(player, "&eUso: &f/guild funcao recusar <jogador>");
+                    return;
+                }
+                Optional<GuildMember> targetOpt = findMemberByName(guild, args[2]);
+                if (targetOpt.isEmpty()) {
+                    visualManager.send(player, "&cMembro &f" + args[2] + " &cnão encontrado na guilda.");
+                    return;
+                }
+                OperationResult<GuildFunctionRequest> res = guildManager.rejectFunctionRequest(
+                        player.getUniqueId(), targetOpt.get().getUuid());
+                visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+                if (res.success()) {
+                    Player targetOnline = Bukkit.getPlayer(targetOpt.get().getUuid());
+                    if (targetOnline != null && !targetOnline.getUniqueId().equals(player.getUniqueId())) {
+                        visualManager.send(targetOnline, "&cSua solicitação de função foi recusada pelo Líder.");
+                    }
+                }
+            }
+            default -> visualManager.send(player, "&eUso: &f/guild funcao [pedir|definir|aprovar|recusar]");
+        }
     }
 }

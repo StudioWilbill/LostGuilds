@@ -4,6 +4,8 @@ import com.lostguilds.LostGuildsPlugin;
 import com.lostguilds.model.AllyRequest;
 import com.lostguilds.model.Guild;
 import com.lostguilds.model.GuildColor;
+import com.lostguilds.model.GuildFunction;
+import com.lostguilds.model.GuildFunctionRequest;
 import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildMember;
 import com.lostguilds.model.GuildRelationType;
@@ -158,6 +160,13 @@ public final class BedrockForms {
                 : "§7Nenhuma marcada";
         builder.button("§eCoordenadas da Base\n§r" + homeSub);
         actions.add(() -> openHomeForm(player, guild));
+
+        GuildFunction selfFunc = self != null ? self.getFunctionRole() : GuildFunction.NONE;
+        int pendingFuncReqs = role == GuildRole.LEADER ? guildManager.getPendingFunctionRequests(guild.getId()).size() : 0;
+        String funcSub = "§7Atual: §f" + selfFunc.getDisplayName()
+                + (pendingFuncReqs > 0 ? " §8| §e" + pendingFuncReqs + " pedido(s)" : "");
+        builder.button("§dFunção na Guilda\n§r" + funcSub);
+        actions.add(() -> openFunctionsForm(player, guild));
 
         builder.button(gcEnabled
                 ? "§aChat da Guilda: ATIVADO\n§r§7Toque para voltar ao chat global"
@@ -708,8 +717,11 @@ public final class BedrockForms {
         for (GuildMember member : members) {
             boolean online = Bukkit.getPlayer(member.getUuid()) != null;
             String status = online ? "§a● Online" : "§7○ Offline";
+            String funcPart = member.getFunctionRole().isAssigned()
+                    ? " §8| §d" + member.getFunctionRole().getDisplayName()
+                    : "";
             builder.button("§f" + member.getRole().getChatPrefix() + member.getLastKnownName()
-                    + "\n§r§7" + member.getRole().getDisplayName() + " §8| " + status);
+                    + "\n§r§7" + member.getRole().getDisplayName() + funcPart + " §8| " + status);
         }
         builder.button("§7Voltar");
 
@@ -717,8 +729,9 @@ public final class BedrockForms {
             int idx = response.clickedButtonId();
             if (idx >= 0 && idx < members.size()) {
                 GuildMember target = members.get(idx);
-                if (!target.getUuid().equals(player.getUniqueId())
-                        && (actorRole.canManageRoles() || actorRole.canKick(target.getRole()))) {
+                if (actorRole == GuildRole.LEADER
+                        || (!target.getUuid().equals(player.getUniqueId())
+                        && (actorRole.canManageRoles() || actorRole.canKick(target.getRole())))) {
                     openMemberActionForm(player, guild, actorRole, target);
                     return;
                 }
@@ -732,14 +745,21 @@ public final class BedrockForms {
     }
 
     private void openMemberActionForm(Player player, Guild guild, GuildRole actorRole, GuildMember target) {
+        boolean isSelf = target.getUuid().equals(player.getUniqueId());
         SimpleForm.Builder builder = SimpleForm.builder()
                 .title("§6Gerenciar: " + target.getLastKnownName())
                 .content("§7Jogador: §f" + target.getLastKnownName()
-                        + "\n§7Cargo atual: §f" + target.getRole().getDisplayName());
+                        + "\n§7Cargo atual: §f" + target.getRole().getDisplayName()
+                        + "\n§7Função atual: §d" + target.getFunctionRole().getDisplayName());
 
         List<Runnable> actions = new ArrayList<>();
 
-        if (actorRole.canManageRoles()) {
+        if (actorRole == GuildRole.LEADER) {
+            builder.button("§dDefinir Função\n§r§7Escolher função na guilda");
+            actions.add(() -> openLeaderSetFunctionForm(player, guild, target));
+        }
+
+        if (actorRole.canManageRoles() && !isSelf) {
             if (target.getRole() == GuildRole.MEMBER) {
                 builder.button("§bPromover para Oficial");
                 actions.add(() -> {
@@ -762,7 +782,7 @@ public final class BedrockForms {
             actions.add(() -> openConfirmTransferForm(player, guild, target));
         }
 
-        if (actorRole.canKick(target.getRole())) {
+        if (actorRole.canKick(target.getRole()) && !isSelf) {
             builder.button("§c§lExpulsar da Guilda");
             actions.add(() -> openConfirmKickForm(player, guild, target));
         }
@@ -925,7 +945,11 @@ public final class BedrockForms {
             boolean online = Bukkit.getPlayer(m.getUuid()) != null;
             sb.append(online ? "§a● " : "§7○ ")
                     .append("§f").append(m.getRole().getChatPrefix()).append(m.getLastKnownName())
-                    .append(" §8(").append(m.getRole().getDisplayName()).append(")\n");
+                    .append(" §8(").append(m.getRole().getDisplayName());
+            if (m.getFunctionRole().isAssigned()) {
+                sb.append(" - ").append(m.getFunctionRole().getDisplayName());
+            }
+            sb.append(")\n");
         }
 
         SimpleForm form = SimpleForm.builder()
@@ -936,5 +960,174 @@ public final class BedrockForms {
                 .build();
 
         sendForm(player, form);
+    }
+
+    public void openFunctionsForm(Player player, Guild guild) {
+        GuildMember self = guild.getMember(player.getUniqueId()).orElse(null);
+        GuildRole role = self != null ? self.getRole() : GuildRole.MEMBER;
+        GuildFunction current = self != null ? self.getFunctionRole() : GuildFunction.NONE;
+        Optional<GuildFunctionRequest> ownPending = guildManager.getPendingFunctionRequest(guild.getId(), player.getUniqueId());
+
+        StringBuilder content = new StringBuilder();
+        content.append("§7Sua função atual: §f").append(current.getDisplayName()).append("\n");
+        content.append("§7").append(current.getSummary());
+        ownPending.ifPresent(req -> content.append("\n\n§ePedido pendente: §f").append(req.requestedFunction().getDisplayName()));
+
+        SimpleForm.Builder builder = SimpleForm.builder()
+                .title("§d§lFunções da Guilda")
+                .content(content.toString());
+
+        List<Runnable> actions = new ArrayList<>();
+
+        if (role == GuildRole.LEADER) {
+            List<GuildFunctionRequest> requests = guildManager.getPendingFunctionRequests(guild.getId());
+            builder.button("§e§lSolicitações Pendentes (" + requests.size() + ")\n§r§7Aprovar ou recusar pedidos");
+            actions.add(() -> openFunctionRequestsForm(player, guild));
+        }
+
+        for (GuildFunction func : GuildFunction.selectableValues()) {
+            String actionHint = role == GuildRole.LEADER ? "Definir em você" : "Solicitar troca ao Líder";
+            builder.button("§f" + func.getDisplayName() + (current == func ? " §a(Atual)" : "")
+                    + "\n§r§7" + func.getSummary() + " §8| §e" + actionHint);
+            actions.add(() -> {
+                if (role == GuildRole.LEADER) {
+                    OperationResult<GuildMember> res = guildManager.setMemberFunction(
+                            player.getUniqueId(), player.getUniqueId(), func);
+                    visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                } else {
+                    OperationResult<GuildFunctionRequest> res = guildManager.requestFunction(player.getUniqueId(), func);
+                    visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                    if (res.success()) {
+                        platformUI.notifyFunctionRequestToLeader(guild, res.value());
+                    }
+                }
+                openFunctionsForm(player, guild);
+            });
+        }
+
+        builder.button("§7Voltar");
+        actions.add(() -> openMainMenu(player));
+
+        builder.validResultHandler(response -> runSync(() -> {
+            int idx = response.clickedButtonId();
+            if (idx >= 0 && idx < actions.size()) {
+                actions.get(idx).run();
+            }
+        }));
+
+        sendForm(player, builder.build());
+    }
+
+    private void openFunctionRequestsForm(Player player, Guild guild) {
+        List<GuildFunctionRequest> requests = guildManager.getPendingFunctionRequests(guild.getId());
+        SimpleForm.Builder builder = SimpleForm.builder()
+                .title("§e§lSolicitações de Função");
+
+        if (requests.isEmpty()) {
+            builder.content("§7Nenhuma solicitação de função pendente.");
+            builder.button("§7Voltar");
+            builder.validResultHandler(r -> runSync(() -> openFunctionsForm(player, guild)));
+            sendForm(player, builder.build());
+            return;
+        }
+
+        builder.content("§7Toque em uma solicitação para aprovar ou recusar:");
+        for (GuildFunctionRequest req : requests) {
+            builder.button("§f" + req.playerName() + " §8-> §d" + req.requestedFunction().getDisplayName()
+                    + "\n§r§7Toque para responder");
+        }
+        builder.button("§7Voltar");
+
+        builder.validResultHandler(response -> runSync(() -> {
+            int idx = response.clickedButtonId();
+            if (idx >= 0 && idx < requests.size()) {
+                GuildFunctionRequest req = requests.get(idx);
+                ModalForm modal = ModalForm.builder()
+                        .title("§eFunção: " + req.playerName())
+                        .content("§7Jogador: §f" + req.playerName()
+                                + "\n§7Função solicitada: §d" + req.requestedFunction().getDisplayName()
+                                + "\n§7Benefício: §f" + req.requestedFunction().getSummary()
+                                + "\n\n§7Deseja aprovar esta troca?")
+                        .button1("§a§lAprovar")
+                        .button2("§cRecusar")
+                        .validResultHandler(mRes -> runSync(() -> {
+                            if (mRes.clickedFirst()) {
+                                OperationResult<GuildMember> res = guildManager.approveFunctionRequest(
+                                        player.getUniqueId(), req.playerUuid());
+                                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                                if (res.success()) {
+                                    Player target = Bukkit.getPlayer(req.playerUuid());
+                                    if (target != null) {
+                                        visualManager.send(target, "&aSua solicitação de função foi aprovada! Agora você é "
+                                                + req.requestedFunction().getColorCode()
+                                                + req.requestedFunction().getDisplayName() + "&a.");
+                                    }
+                                }
+                            } else {
+                                OperationResult<GuildFunctionRequest> res = guildManager.rejectFunctionRequest(
+                                        player.getUniqueId(), req.playerUuid());
+                                visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+                                if (res.success()) {
+                                    Player target = Bukkit.getPlayer(req.playerUuid());
+                                    if (target != null) {
+                                        visualManager.send(target, "&cSua solicitação de função foi recusada pelo Líder.");
+                                    }
+                                }
+                            }
+                            openFunctionRequestsForm(player, guild);
+                        }))
+                        .build();
+                sendForm(player, modal);
+            } else {
+                openFunctionsForm(player, guild);
+            }
+        }));
+
+        sendForm(player, builder.build());
+    }
+
+    private void openLeaderSetFunctionForm(Player player, Guild guild, GuildMember target) {
+        SimpleForm.Builder builder = SimpleForm.builder()
+                .title("§dFunção: " + target.getLastKnownName())
+                .content("§7Função atual: §f" + target.getFunctionRole().getDisplayName());
+
+        List<Runnable> actions = new ArrayList<>();
+        for (GuildFunction func : GuildFunction.selectableValues()) {
+            builder.button("§f" + func.getDisplayName() + (target.getFunctionRole() == func ? " §a(Atual)" : "")
+                    + "\n§r§7" + func.getSummary());
+            actions.add(() -> {
+                OperationResult<GuildMember> res = guildManager.setMemberFunction(
+                        player.getUniqueId(), target.getUuid(), func);
+                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                if (res.success()) {
+                    Player targetOnline = Bukkit.getPlayer(target.getUuid());
+                    if (targetOnline != null && !targetOnline.getUniqueId().equals(player.getUniqueId())) {
+                        visualManager.send(targetOnline, "&aO Líder definiu sua função como "
+                                + func.getColorCode() + func.getDisplayName() + "&a!");
+                    }
+                }
+                openMembersForm(player, guild);
+            });
+        }
+
+        builder.button("§cRemover Função\n§r§7Define como Nenhuma");
+        actions.add(() -> {
+            OperationResult<GuildMember> res = guildManager.setMemberFunction(
+                    player.getUniqueId(), target.getUuid(), GuildFunction.NONE);
+            visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+            openMembersForm(player, guild);
+        });
+
+        builder.button("§7Voltar");
+        actions.add(() -> openMembersForm(player, guild));
+
+        builder.validResultHandler(response -> runSync(() -> {
+            int idx = response.clickedButtonId();
+            if (idx >= 0 && idx < actions.size()) {
+                actions.get(idx).run();
+            }
+        }));
+
+        sendForm(player, builder.build());
     }
 }

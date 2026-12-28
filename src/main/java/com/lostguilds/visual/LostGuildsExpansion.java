@@ -62,6 +62,10 @@ public final class LostGuildsExpansion extends PlaceholderExpansion {
                     .flatMap(g -> g.getMember(player.getUniqueId()))
                     .map(m -> m.getRole().getDisplayName())
                     .orElse("");
+            case "function" -> guildOpt
+                    .flatMap(g -> g.getMember(player.getUniqueId()))
+                    .map(m -> m.getFunctionRole().getDisplayName())
+                    .orElse("");
             case "members" -> guildOpt.map(g -> String.valueOf(g.getMemberCount())).orElse("0");
             case "allies" -> guildOpt.map(g -> String.valueOf(
                     guildManager.getRelatedGuilds(g.getId(), GuildRelationType.ALLY).size())).orElse("0");

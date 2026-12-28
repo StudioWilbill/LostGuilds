@@ -3,6 +3,8 @@ package com.lostguilds.service;
 import com.lostguilds.model.AllyRequest;
 import com.lostguilds.model.Guild;
 import com.lostguilds.model.GuildColor;
+import com.lostguilds.model.GuildFunction;
+import com.lostguilds.model.GuildFunctionRequest;
 import com.lostguilds.model.GuildHome;
 import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildMember;
@@ -36,6 +38,8 @@ public final class GuildManager {
     private final Map<UUID, Map<UUID, GuildInvite>> pendingInvites = new ConcurrentHashMap<>();
     private final Map<UUID, Map<UUID, GuildRelationType>> relations = new ConcurrentHashMap<>();
     private final Map<UUID, Map<UUID, AllyRequest>> pendingAllyRequests = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<UUID, GuildFunctionRequest>> pendingFunctionRequests = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastFunctionChangeAt = new ConcurrentHashMap<>();
     private final Map<String, Map<UUID, GuildHome>> homesByWorld = new ConcurrentHashMap<>();
     private final Set<UUID> guildChatToggled = ConcurrentHashMap.newKeySet();
 
@@ -78,6 +82,7 @@ public final class GuildManager {
         playerToGuild.clear();
         relations.clear();
         pendingAllyRequests.clear();
+        pendingFunctionRequests.clear();
         homesByWorld.clear();
         for (Guild guild : storage.loadAll()) {
             guildsById.put(guild.getId(), guild);
@@ -90,6 +95,9 @@ public final class GuildManager {
         }
         for (Map.Entry<UUID, Map<UUID, GuildRelationType>> entry : storage.loadAllRelations().entrySet()) {
             relations.put(entry.getKey(), new ConcurrentHashMap<>(entry.getValue()));
+        }
+        for (Map.Entry<UUID, Map<UUID, GuildFunctionRequest>> entry : storage.loadAllFunctionRequests().entrySet()) {
+            pendingFunctionRequests.put(entry.getKey(), new ConcurrentHashMap<>(entry.getValue()));
         }
     }
 
@@ -119,6 +127,33 @@ public final class GuildManager {
         if (worldHomes != null) {
             worldHomes.remove(guildId);
         }
+    }
+
+    public boolean isInsideOwnBase(UUID playerUuid, String worldName, int x, int z) {
+        return getOwnBaseAt(playerUuid, worldName, x, z).isPresent();
+    }
+
+    public Optional<Guild> getOwnBaseAt(UUID playerUuid, String worldName, int x, int z) {
+        if (playerUuid == null || worldName == null || worldName.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<Guild> guildOpt = getGuildOf(playerUuid);
+        if (guildOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        Guild guild = guildOpt.get();
+        if (!guild.hasHome()) {
+            return Optional.empty();
+        }
+        GuildHome home = guild.getHome();
+        int radius = settings.baseProtectionRadius();
+        if (radius < 0 || home.world() == null || !home.world().equalsIgnoreCase(worldName)) {
+            return Optional.empty();
+        }
+        if (Math.abs(x - home.x()) <= radius && Math.abs(z - home.z()) <= radius) {
+            return Optional.of(guild);
+        }
+        return Optional.empty();
     }
 
     public Optional<Guild> getGuildProtecting(String worldName, int x, int z) {
@@ -332,6 +367,7 @@ public final class GuildManager {
 
         try {
             storage.removeMember(playerUuid);
+            storage.deleteFunctionRequest(playerUuid);
         } catch (SQLException ex) {
             return OperationResult.fail("Erro ao sair da guilda.");
         }
@@ -339,6 +375,7 @@ public final class GuildManager {
         guild.removeMember(playerUuid);
         playerToGuild.remove(playerUuid);
         guildChatToggled.remove(playerUuid);
+        removePendingFunctionRequestFromCache(guild.getId(), playerUuid);
         onVisualUpdate.run();
 
         return OperationResult.ok("Você saiu da guilda &f" + guild.getName() + "&e.", guild);
@@ -372,6 +409,7 @@ public final class GuildManager {
         relations.values().forEach(map -> map.remove(guild.getId()));
         pendingAllyRequests.remove(guild.getId());
         pendingAllyRequests.values().forEach(map -> map.remove(guild.getId()));
+        pendingFunctionRequests.remove(guild.getId());
         for (GuildMember m : guild.getMembers()) {
             playerToGuild.remove(m.getUuid());
             guildChatToggled.remove(m.getUuid());
@@ -403,6 +441,7 @@ public final class GuildManager {
 
         try {
             storage.removeMember(targetUuid);
+            storage.deleteFunctionRequest(targetUuid);
         } catch (SQLException ex) {
             return OperationResult.fail("Erro ao expulsar o membro.");
         }
@@ -410,6 +449,7 @@ public final class GuildManager {
         guild.removeMember(targetUuid);
         playerToGuild.remove(targetUuid);
         guildChatToggled.remove(targetUuid);
+        removePendingFunctionRequestFromCache(guild.getId(), targetUuid);
         onVisualUpdate.run();
 
         return OperationResult.ok("&f" + target.getLastKnownName() + " &cfoi expulso da guilda.", target);
@@ -447,6 +487,199 @@ public final class GuildManager {
         }
 
         return OperationResult.ok("Cargo de &f" + target.getLastKnownName() + " &aalterado para &f" + newRole.getDisplayName() + "&a.", target);
+    }
+
+    public GuildFunction getMemberFunction(UUID playerUuid) {
+        return getGuildOf(playerUuid)
+                .flatMap(g -> g.getMember(playerUuid))
+                .map(GuildMember::getFunctionRole)
+                .orElse(GuildFunction.NONE);
+    }
+
+    public List<GuildFunctionRequest> getPendingFunctionRequests(UUID guildId) {
+        Map<UUID, GuildFunctionRequest> map = pendingFunctionRequests.get(guildId);
+        if (map == null || map.isEmpty()) {
+            return List.of();
+        }
+        return map.values().stream()
+                .sorted(Comparator.comparingLong(GuildFunctionRequest::requestedAt))
+                .toList();
+    }
+
+    public Optional<GuildFunctionRequest> getPendingFunctionRequest(UUID guildId, UUID playerUuid) {
+        Map<UUID, GuildFunctionRequest> map = pendingFunctionRequests.get(guildId);
+        if (map == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(map.get(playerUuid));
+    }
+
+    public OperationResult<GuildFunctionRequest> requestFunction(UUID playerUuid, GuildFunction requestedFunction) {
+        Optional<Guild> guildOpt = getGuildOf(playerUuid);
+        if (guildOpt.isEmpty()) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        Guild guild = guildOpt.get();
+        GuildMember member = guild.getMember(playerUuid).orElse(null);
+        if (member == null) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        if (requestedFunction == null || requestedFunction == GuildFunction.NONE) {
+            return OperationResult.fail("Escolha uma função válida para solicitar.");
+        }
+        if (member.getFunctionRole() == requestedFunction) {
+            return OperationResult.fail("Você já possui a função &f" + requestedFunction.getDisplayName() + "&c.");
+        }
+
+        long cooldownRemaining = getFunctionCooldownRemainingSeconds(playerUuid);
+        if (cooldownRemaining > 0) {
+            return OperationResult.fail("Aguarde &f" + cooldownRemaining + "s &cantes de solicitar outra troca de função.");
+        }
+
+        GuildFunctionRequest req = new GuildFunctionRequest(
+                playerUuid,
+                guild.getId(),
+                member.getLastKnownName(),
+                requestedFunction,
+                System.currentTimeMillis()
+        );
+        try {
+            storage.upsertFunctionRequest(req);
+        } catch (SQLException ex) {
+            return OperationResult.fail("Erro ao registrar solicitação de função.");
+        }
+
+        pendingFunctionRequests
+                .computeIfAbsent(guild.getId(), ignored -> new ConcurrentHashMap<>())
+                .put(playerUuid, req);
+
+        return OperationResult.ok(
+                "Solicitação de função &f" + requestedFunction.getDisplayName() + " &aenviada para o Líder da guilda!",
+                req
+        );
+    }
+
+    public OperationResult<GuildMember> setMemberFunction(UUID actorUuid, UUID targetUuid, GuildFunction newFunction) {
+        Optional<Guild> guildOpt = getGuildOf(actorUuid);
+        if (guildOpt.isEmpty()) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        Guild guild = guildOpt.get();
+        GuildMember actor = guild.getMember(actorUuid).orElse(null);
+        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+            return OperationResult.fail("Apenas o Líder pode definir ou alterar funções.");
+        }
+        GuildMember target = guild.getMember(targetUuid).orElse(null);
+        if (target == null) {
+            return OperationResult.fail("Jogador não encontrado na sua guilda.");
+        }
+
+        GuildFunction finalFunc = newFunction != null ? newFunction : GuildFunction.NONE;
+        if (target.getFunctionRole() == finalFunc) {
+            return OperationResult.fail(target.getLastKnownName() + " já está com a função " + finalFunc.getDisplayName() + ".");
+        }
+
+        GuildFunction previous = target.getFunctionRole();
+        target.setFunctionRole(finalFunc);
+        try {
+            storage.upsertMember(guild.getId(), target);
+            storage.deleteFunctionRequest(targetUuid);
+        } catch (SQLException ex) {
+            target.setFunctionRole(previous);
+            return OperationResult.fail("Erro ao atualizar a função do membro.");
+        }
+
+        removePendingFunctionRequestFromCache(guild.getId(), targetUuid);
+        lastFunctionChangeAt.put(targetUuid, System.currentTimeMillis());
+
+        String msg = finalFunc == GuildFunction.NONE
+                ? "Função de &f" + target.getLastKnownName() + " &eremovida."
+                : "Função de &f" + target.getLastKnownName() + " &adefinida como &f" + finalFunc.getDisplayName() + "&a.";
+        return OperationResult.ok(msg, target);
+    }
+
+    public OperationResult<GuildMember> approveFunctionRequest(UUID actorUuid, UUID targetUuid) {
+        Optional<Guild> guildOpt = getGuildOf(actorUuid);
+        if (guildOpt.isEmpty()) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        Guild guild = guildOpt.get();
+        GuildMember actor = guild.getMember(actorUuid).orElse(null);
+        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+            return OperationResult.fail("Apenas o Líder pode aprovar solicitações de função.");
+        }
+        GuildMember target = guild.getMember(targetUuid).orElse(null);
+        if (target == null) {
+            return OperationResult.fail("Jogador não encontrado na sua guilda.");
+        }
+        GuildFunctionRequest req = getPendingFunctionRequest(guild.getId(), targetUuid).orElse(null);
+        if (req == null) {
+            return OperationResult.fail("Não há solicitação de função pendente para &f" + target.getLastKnownName() + "&c.");
+        }
+
+        GuildFunction previous = target.getFunctionRole();
+        target.setFunctionRole(req.requestedFunction());
+        try {
+            storage.upsertMember(guild.getId(), target);
+            storage.deleteFunctionRequest(targetUuid);
+        } catch (SQLException ex) {
+            target.setFunctionRole(previous);
+            return OperationResult.fail("Erro ao aprovar solicitação de função.");
+        }
+
+        removePendingFunctionRequestFromCache(guild.getId(), targetUuid);
+        lastFunctionChangeAt.put(targetUuid, System.currentTimeMillis());
+
+        return OperationResult.ok(
+                "Solicitação aprovada! &f" + target.getLastKnownName() + " &aagora é &f" + req.requestedFunction().getDisplayName() + "&a.",
+                target
+        );
+    }
+
+    public OperationResult<GuildFunctionRequest> rejectFunctionRequest(UUID actorUuid, UUID targetUuid) {
+        Optional<Guild> guildOpt = getGuildOf(actorUuid);
+        if (guildOpt.isEmpty()) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        Guild guild = guildOpt.get();
+        GuildMember actor = guild.getMember(actorUuid).orElse(null);
+        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+            return OperationResult.fail("Apenas o Líder pode recusar solicitações de função.");
+        }
+        GuildFunctionRequest req = getPendingFunctionRequest(guild.getId(), targetUuid).orElse(null);
+        if (req == null) {
+            return OperationResult.fail("Não há solicitação de função pendente para esse jogador.");
+        }
+
+        try {
+            storage.deleteFunctionRequest(targetUuid);
+        } catch (SQLException ex) {
+            return OperationResult.fail("Erro ao recusar solicitação de função.");
+        }
+
+        removePendingFunctionRequestFromCache(guild.getId(), targetUuid);
+        return OperationResult.ok("Solicitação de função de &f" + req.playerName() + " &crecusada.", req);
+    }
+
+    public long getFunctionCooldownRemainingSeconds(UUID playerUuid) {
+        int cooldownSeconds = settings.functionChangeCooldownSeconds();
+        if (cooldownSeconds <= 0) {
+            return 0;
+        }
+        Long last = lastFunctionChangeAt.get(playerUuid);
+        if (last == null) {
+            return 0;
+        }
+        long elapsedMs = System.currentTimeMillis() - last;
+        long remainingMs = (cooldownSeconds * 1000L) - elapsedMs;
+        return remainingMs > 0 ? (remainingMs + 999L) / 1000L : 0;
+    }
+
+    private void removePendingFunctionRequestFromCache(UUID guildId, UUID playerUuid) {
+        Map<UUID, GuildFunctionRequest> map = pendingFunctionRequests.get(guildId);
+        if (map != null) {
+            map.remove(playerUuid);
+        }
     }
 
     public OperationResult<GuildMember> transferLeadership(UUID actorUuid, UUID targetUuid) {

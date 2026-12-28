@@ -3,6 +3,7 @@ package com.lostguilds.ui;
 import com.lostguilds.LostGuildsPlugin;
 import com.lostguilds.chest.GuildChestManager;
 import com.lostguilds.model.Guild;
+import com.lostguilds.model.GuildFunctionRequest;
 import com.lostguilds.model.GuildHome;
 import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildMember;
@@ -121,6 +122,45 @@ public final class PlatformUI {
         }
     }
 
+    public void openFunctions(Player player) {
+        var guildOpt = guildManager.getGuildOf(player.getUniqueId());
+        if (guildOpt.isEmpty()) {
+            visualManager.send(player, "&cVocê não está em nenhuma guilda.");
+            return;
+        }
+        if (isBedrockPlayer(player)) {
+            bedrockForms.openFunctionsForm(player, guildOpt.get());
+        } else {
+            javaGui.openFunctionsMenu(player, guildOpt.get());
+        }
+    }
+
+    public void notifyFunctionRequestToLeader(Guild guild, GuildFunctionRequest request) {
+        guild.getLeader().ifPresent(leader -> {
+            Player online = Bukkit.getPlayer(leader.getUuid());
+            if (online == null || !online.isOnline()) {
+                return;
+            }
+            visualManager.send(online, "&e&l" + request.playerName()
+                    + " &esolicitou a função " + request.requestedFunction().getColorCode()
+                    + request.requestedFunction().getDisplayName() + "&e!");
+            if (isBedrockPlayer(online)) {
+                visualManager.send(online, "&7Abra &f/g funcao &7para aprovar ou recusar.");
+            } else {
+                Component approveBtn = visualManager.colorize("&a&l[APROVAR]")
+                        .clickEvent(ClickEvent.runCommand("/guild funcao aprovar " + request.playerName()))
+                        .hoverEvent(HoverEvent.showText(visualManager.colorize("&aClique para aprovar a função")));
+                Component rejectBtn = visualManager.colorize("&c&l[RECUSAR]")
+                        .clickEvent(ClickEvent.runCommand("/guild funcao recusar " + request.playerName()))
+                        .hoverEvent(HoverEvent.showText(visualManager.colorize("&cClique para recusar a solicitação")));
+                online.sendMessage(visualManager.colorize(visualManager.getMessagePrefix())
+                        .append(approveBtn)
+                        .append(Component.text("  "))
+                        .append(rejectBtn));
+            }
+        });
+    }
+
     public void notifyAllyRequest(Guild requester, Guild target) {
         String tagDisplay = "&8[" + requester.getColor().getLegacyCode() + requester.getTag() + "&8]";
         for (GuildMember member : target.getMembers()) {
@@ -205,6 +245,12 @@ public final class PlatformUI {
             membersLine.append(online ? "&a" : "&7")
                     .append(member.getRole().getChatPrefix())
                     .append(member.getLastKnownName());
+            if (member.getFunctionRole().isAssigned()) {
+                membersLine.append(" &8(")
+                        .append(member.getFunctionRole().getColorCode())
+                        .append(member.getFunctionRole().getDisplayName())
+                        .append("&8)");
+            }
         }
         visualManager.sendRaw(player, membersLine.toString());
         visualManager.sendRaw(player, "&8&m----------------------------------------");

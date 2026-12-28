@@ -3,6 +3,8 @@ package com.lostguilds.ui;
 import com.lostguilds.LostGuildsPlugin;
 import com.lostguilds.model.Guild;
 import com.lostguilds.model.GuildColor;
+import com.lostguilds.model.GuildFunction;
+import com.lostguilds.model.GuildFunctionRequest;
 import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildMember;
 import com.lostguilds.model.GuildRelationType;
@@ -198,6 +200,21 @@ public final class JavaGui implements Listener {
                 )),
                 click -> openGuildListMenu(player));
 
+        GuildFunction selfFunction = guild.getMember(player.getUniqueId())
+                .map(GuildMember::getFunctionRole)
+                .orElse(GuildFunction.NONE);
+        int pendingFuncCount = role == GuildRole.LEADER ? guildManager.getPendingFunctionRequests(guild.getId()).size() : 0;
+        List<String> funcLore = new java.util.ArrayList<>();
+        funcLore.add("&7Sua função: " + selfFunction.getColorCode() + selfFunction.getDisplayName());
+        if (pendingFuncCount > 0) {
+            funcLore.add("&ePedidos pendentes: &f" + pendingFuncCount);
+        }
+        funcLore.add("");
+        funcLore.add("&eClique para abrir");
+        setButton(holder, inv, 23,
+                createItem(Material.IRON_PICKAXE, "&d&lFunção na Guilda", funcLore),
+                click -> openFunctionsMenu(player, guild));
+
         if (platformUI.isChestEnabled()) {
             setButton(holder, inv, 20,
                     createItem(Material.ENDER_CHEST, "&5&lBaú da Guilda", List.of(
@@ -312,9 +329,11 @@ public final class JavaGui implements Listener {
             boolean online = Bukkit.getPlayer(member.getUuid()) != null;
             List<String> lore = new java.util.ArrayList<>();
             lore.add("&7Cargo: &f" + member.getRole().getDisplayName());
+            lore.add("&7Função: " + member.getFunctionRole().getColorCode() + member.getFunctionRole().getDisplayName());
             lore.add("&7Status: " + (online ? "&aOnline" : "&7Offline"));
 
             boolean canPromoteOrDemote = actorRole.canManageRoles() && !member.getUuid().equals(player.getUniqueId());
+            boolean canSetFunction = actorRole == GuildRole.LEADER;
             boolean canKick = actorRole.canKick(member.getRole()) && !member.getUuid().equals(player.getUniqueId());
 
             if (canPromoteOrDemote) {
@@ -322,6 +341,9 @@ public final class JavaGui implements Listener {
                 lore.add(member.getRole() == GuildRole.MEMBER
                         ? "&eClique esquerdo: &bPromover para Oficial"
                         : "&eClique esquerdo: &eRebaixar para Membro");
+            }
+            if (canSetFunction) {
+                lore.add("&dShift + Esquerdo: &dDefinir função");
             }
             if (canKick) {
                 lore.add("&cShift + Direito: &cExpulsar");
@@ -331,7 +353,9 @@ public final class JavaGui implements Listener {
                     (online ? "&a" : "&7") + member.getRole().getChatPrefix() + member.getLastKnownName(), lore);
 
             setButton(holder, inv, slot++, head, click -> {
-                if (canKick && click.getClick() == ClickType.SHIFT_RIGHT) {
+                if (canSetFunction && click.getClick() == ClickType.SHIFT_LEFT) {
+                    openMemberFunctionPickerMenu(player, guild, member);
+                } else if (canKick && click.getClick() == ClickType.SHIFT_RIGHT) {
                     OperationResult<GuildMember> res = guildManager.kickMember(player.getUniqueId(), member.getUuid());
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
                     if (res.success()) {
@@ -351,6 +375,165 @@ public final class JavaGui implements Listener {
         }
 
         setButton(holder, inv, 49, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openMainMenu(player));
+        player.openInventory(inv);
+    }
+
+    public void openFunctionsMenu(Player player, Guild guild) {
+        GuildMember self = guild.getMember(player.getUniqueId()).orElse(null);
+        GuildRole role = self != null ? self.getRole() : GuildRole.MEMBER;
+        GuildFunction current = self != null ? self.getFunctionRole() : GuildFunction.NONE;
+        Optional<GuildFunctionRequest> ownPending = guildManager.getPendingFunctionRequest(guild.getId(), player.getUniqueId());
+
+        MenuHolder holder = new MenuHolder();
+        Inventory inv = Bukkit.createInventory(holder, 27, visualManager.colorize("&d&lFunções da Guilda"));
+        holder.setInventory(inv);
+        fillBorder(inv);
+
+        List<String> statusLore = new java.util.ArrayList<>();
+        statusLore.add("&7Função atual: " + current.getColorCode() + current.getDisplayName());
+        statusLore.add("&7" + current.getSummary());
+        ownPending.ifPresent(req -> statusLore.add("&ePedido pendente: "
+                + req.requestedFunction().getColorCode() + req.requestedFunction().getDisplayName()));
+        inv.setItem(4, createItem(current.getIcon(), "&f&lSua Função", statusLore));
+
+        int slot = 10;
+        for (GuildFunction func : GuildFunction.selectableValues()) {
+            boolean isCurrent = current == func;
+            List<String> lore = new java.util.ArrayList<>();
+            lore.add("&7" + func.getSummary());
+            lore.add("");
+            if (isCurrent) {
+                lore.add("&a(Função atual)");
+            } else if (role == GuildRole.LEADER) {
+                lore.add("&eClique para definir em você");
+            } else {
+                lore.add("&eClique para solicitar ao Líder");
+            }
+            setButton(holder, inv, slot++, createItem(func.getIcon(),
+                    func.getColorCode() + "&l" + func.getDisplayName(), lore), click -> {
+                if (role == GuildRole.LEADER) {
+                    OperationResult<GuildMember> res = guildManager.setMemberFunction(
+                            player.getUniqueId(), player.getUniqueId(), func);
+                    visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                    openFunctionsMenu(player, guild);
+                } else {
+                    OperationResult<GuildFunctionRequest> res = guildManager.requestFunction(player.getUniqueId(), func);
+                    visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                    if (res.success()) {
+                        platformUI.notifyFunctionRequestToLeader(guild, res.value());
+                    }
+                    openFunctionsMenu(player, guild);
+                }
+            });
+        }
+
+        if (role == GuildRole.LEADER) {
+            List<GuildFunctionRequest> pending = guildManager.getPendingFunctionRequests(guild.getId());
+            setButton(holder, inv, 21,
+                    createItem(pending.isEmpty() ? Material.PAPER : Material.WRITABLE_BOOK,
+                            "&e&lSolicitações Pendentes &7(" + pending.size() + ")",
+                            List.of(
+                                    pending.isEmpty() ? "&7Nenhuma solicitação aguardando." : "&aClique para aprovar ou recusar pedidos.",
+                                    "",
+                                    "&eClique para abrir"
+                            )),
+                    click -> openFunctionRequestsMenu(player, guild));
+        }
+
+        setButton(holder, inv, 22, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openMainMenu(player));
+        player.openInventory(inv);
+    }
+
+    private void openFunctionRequestsMenu(Player player, Guild guild) {
+        List<GuildFunctionRequest> requests = guildManager.getPendingFunctionRequests(guild.getId());
+        MenuHolder holder = new MenuHolder();
+        Inventory inv = Bukkit.createInventory(holder, 54, visualManager.colorize("&e&lSolicitações de Função"));
+        holder.setInventory(inv);
+
+        int slot = 0;
+        for (GuildFunctionRequest req : requests) {
+            if (slot >= 45) {
+                break;
+            }
+            GuildFunction func = req.requestedFunction();
+            ItemStack head = createPlayerHead(req.playerUuid(), "&f" + req.playerName(), List.of(
+                    "&7Função solicitada: " + func.getColorCode() + func.getDisplayName(),
+                    "&7Benefício: &f" + func.getSummary(),
+                    "",
+                    "&aClique esquerdo: &aAprovar",
+                    "&cClique direito: &cRecusar"
+            ));
+            setButton(holder, inv, slot++, head, click -> {
+                if (click.getClick().isRightClick()) {
+                    OperationResult<GuildFunctionRequest> res = guildManager.rejectFunctionRequest(
+                            player.getUniqueId(), req.playerUuid());
+                    visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+                    if (res.success()) {
+                        Player target = Bukkit.getPlayer(req.playerUuid());
+                        if (target != null) {
+                            visualManager.send(target, "&cSua solicitação de função foi recusada pelo Líder.");
+                        }
+                    }
+                } else {
+                    OperationResult<GuildMember> res = guildManager.approveFunctionRequest(
+                            player.getUniqueId(), req.playerUuid());
+                    visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                    if (res.success()) {
+                        Player target = Bukkit.getPlayer(req.playerUuid());
+                        if (target != null) {
+                            visualManager.send(target, "&aSua solicitação de função foi aprovada! Agora você é "
+                                    + func.getColorCode() + func.getDisplayName() + "&a.");
+                        }
+                    }
+                }
+                openFunctionRequestsMenu(player, guild);
+            });
+        }
+
+        if (requests.isEmpty()) {
+            inv.setItem(22, createItem(Material.BARRIER, "&7Nenhuma solicitação pendente", List.of()));
+        }
+
+        setButton(holder, inv, 49, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openFunctionsMenu(player, guild));
+        player.openInventory(inv);
+    }
+
+    private void openMemberFunctionPickerMenu(Player player, Guild guild, GuildMember target) {
+        MenuHolder holder = new MenuHolder();
+        Inventory inv = Bukkit.createInventory(holder, 27,
+                visualManager.colorize("&d&lFunção: &f" + target.getLastKnownName()));
+        holder.setInventory(inv);
+        fillBorder(inv);
+
+        int slot = 10;
+        for (GuildFunction func : GuildFunction.selectableValues()) {
+            boolean selected = target.getFunctionRole() == func;
+            setButton(holder, inv, slot++, createItem(func.getIcon(),
+                    func.getColorCode() + "&l" + func.getDisplayName() + (selected ? " &a(Atual)" : ""),
+                    List.of("&7" + func.getSummary(), "", "&eClique para definir")),
+                    click -> {
+                        OperationResult<GuildMember> res = guildManager.setMemberFunction(
+                                player.getUniqueId(), target.getUuid(), func);
+                        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                        if (res.success()) {
+                            Player targetOnline = Bukkit.getPlayer(target.getUuid());
+                            if (targetOnline != null && !targetOnline.getUniqueId().equals(player.getUniqueId())) {
+                                visualManager.send(targetOnline, "&aO Líder definiu sua função como "
+                                        + func.getColorCode() + func.getDisplayName() + "&a!");
+                            }
+                        }
+                        openMembersMenu(player, guild);
+                    });
+        }
+
+        setButton(holder, inv, 21, createItem(Material.BARRIER, "&cRemover Função", List.of("&7Define como Nenhuma")),
+                click -> {
+                    OperationResult<GuildMember> res = guildManager.setMemberFunction(
+                            player.getUniqueId(), target.getUuid(), GuildFunction.NONE);
+                    visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+                    openMembersMenu(player, guild);
+                });
+        setButton(holder, inv, 22, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openMembersMenu(player, guild));
         player.openInventory(inv);
     }
 
