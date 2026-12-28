@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class GuildFunctionService {
     private static final int EFFECT_DURATION_TICKS = 80;
     private static final int NIGHT_VISION_DURATION_TICKS = 320;
-    private static final long TASK_INTERVAL_TICKS = 30L;
+    private static final long TASK_INTERVAL_TICKS = 20L;
 
     private final LostGuildsPlugin plugin;
     private final GuildManager guildManager;
@@ -130,28 +130,35 @@ public final class GuildFunctionService {
         }
 
         long now = System.currentTimeMillis();
-        Map<UUID, Boolean> guildEnemyCache = new HashMap<>();
+        Map<UUID, EnemyStatus> guildEnemyCache = new HashMap<>();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (player.isDead() || player.getGameMode() == GameMode.SPECTATOR) {
                 clearAppliedEffectsFor(player);
+                sentinelAlertCooldowns.remove(player.getUniqueId());
                 continue;
             }
 
             GuildFunction function = guildManager.getMemberFunction(player.getUniqueId());
             if (function == GuildFunction.NONE) {
                 clearAppliedEffectsFor(player);
+                sentinelAlertCooldowns.remove(player.getUniqueId());
                 continue;
             }
 
             Optional<Guild> ownBaseOpt = getOwnBaseAt(player, player.getLocation());
             if (ownBaseOpt.isEmpty()) {
                 clearAppliedEffectsFor(player);
+                sentinelAlertCooldowns.remove(player.getUniqueId());
                 continue;
             }
 
             Guild guild = ownBaseOpt.get();
             Set<PotionEffectType> desired = new HashSet<>();
+
+            if (function != GuildFunction.SENTINEL) {
+                sentinelAlertCooldowns.remove(player.getUniqueId());
+            }
 
             switch (function) {
                 case BUILDER -> {
@@ -159,13 +166,17 @@ public final class GuildFunctionService {
                     applyPassiveEffect(player, PotionEffectType.HASTE, 0, EFFECT_DURATION_TICKS);
                 }
                 case SENTINEL -> {
-                    boolean enemyPresent = guildEnemyCache.computeIfAbsent(guild.getId(), ignored -> hasEnemyInBase(guild, now));
-                    if (enemyPresent) {
+                    EnemyStatus status = guildEnemyCache.computeIfAbsent(guild.getId(), ignored -> checkEnemyInBase(guild, now));
+                    if (status.buffActive()) {
                         desired.add(PotionEffectType.RESISTANCE);
                         desired.add(PotionEffectType.SPEED);
                         applyPassiveEffect(player, PotionEffectType.RESISTANCE, 0, EFFECT_DURATION_TICKS);
                         applyPassiveEffect(player, PotionEffectType.SPEED, 0, EFFECT_DURATION_TICKS);
+                    }
+                    if (status.enemyNow()) {
                         sendSentinelAlert(player, now);
+                    } else {
+                        sentinelAlertCooldowns.remove(player.getUniqueId());
                     }
                 }
                 case MINER -> {
@@ -196,9 +207,9 @@ public final class GuildFunctionService {
         }
     }
 
-    private boolean hasEnemyInBase(Guild guild, long now) {
+    private EnemyStatus checkEnemyInBase(Guild guild, long now) {
         if (!guild.hasHome()) {
-            return false;
+            return EnemyStatus.NONE;
         }
         int radius = guildManager.getSettings().baseProtectionRadius();
         boolean blockAllyInteraction = plugin.getConfig().getBoolean("base-protection.block-ally-interaction", false);
@@ -233,15 +244,20 @@ public final class GuildFunctionService {
 
         if (enemyFound) {
             guildLastEnemySeenAt.put(guild.getId(), now);
-            return true;
+            return new EnemyStatus(true, true);
         }
 
         int bufferSeconds = Math.max(0, plugin.getConfig().getInt("guild-functions.sentinel-exit-buffer-seconds", 5));
         Long lastSeen = guildLastEnemySeenAt.get(guild.getId());
         if (lastSeen != null && (now - lastSeen) <= bufferSeconds * 1000L) {
-            return true;
+            return new EnemyStatus(false, true);
         }
-        return false;
+        guildLastEnemySeenAt.remove(guild.getId());
+        return EnemyStatus.NONE;
+    }
+
+    private record EnemyStatus(boolean enemyNow, boolean buffActive) {
+        private static final EnemyStatus NONE = new EnemyStatus(false, false);
     }
 
     private boolean isAlly(Player player, Guild targetGuild) {
@@ -253,9 +269,12 @@ public final class GuildFunctionService {
     }
 
     private void sendSentinelAlert(Player sentinel, long now) {
-        int cooldownSeconds = Math.max(1, plugin.getConfig().getInt("guild-functions.sentinel-alert-cooldown-seconds", 10));
+        int intervalSeconds = Math.max(1, plugin.getConfig().getInt(
+                "guild-functions.sentinel-alert-interval-seconds",
+                plugin.getConfig().getInt("guild-functions.sentinel-alert-cooldown-seconds", 3)
+        ));
         Long lastAlert = sentinelAlertCooldowns.get(sentinel.getUniqueId());
-        if (lastAlert != null && (now - lastAlert) < cooldownSeconds * 1000L) {
+        if (lastAlert != null && (now - lastAlert) < (intervalSeconds * 1000L - 150L)) {
             return;
         }
         sentinelAlertCooldowns.put(sentinel.getUniqueId(), now);

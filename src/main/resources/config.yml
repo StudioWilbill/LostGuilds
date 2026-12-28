@@ -82,7 +82,7 @@ guild-functions:
   enabled: true
   builder-fall-reduction: 0.50
   sentinel-exit-buffer-seconds: 5
-  sentinel-alert-cooldown-seconds: 10
+  sentinel-alert-interval-seconds: 3
   farmer-extra-drop-chance: 0.20
   hunter-extra-drop-chance: 0.20
   hunter-pve-bonus: 0.20
