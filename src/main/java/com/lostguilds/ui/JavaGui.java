@@ -321,11 +321,6 @@ public final class JavaGui implements Listener {
                     click -> openConfirmMenu(player, "&c&lDesfazer " + guild.getName() + "?", () -> {
                         OperationResult<Guild> res = guildManager.disbandGuild(player.getUniqueId());
                         visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                        if (res.success() && guildManager.getGuildById(guild.getId()).isEmpty()) {
-                            visualManager.notifyGuild(guild,
-                                    "&cA guilda &f" + guild.getName() + " &cfoi desfeita pelo líder.",
-                                    player.getUniqueId());
-                        }
                         player.closeInventory();
                     }));
         } else {
@@ -406,12 +401,6 @@ public final class JavaGui implements Listener {
                 } else if (canKick && click.getClick() == ClickType.SHIFT_RIGHT) {
                     OperationResult<GuildMember> res = guildManager.kickMember(player.getUniqueId(), member.getUuid());
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                    if (res.success() && res.value() != null) {
-                        Player kicked = Bukkit.getPlayer(member.getUuid());
-                        if (kicked != null) {
-                            visualManager.send(kicked, "&cVocê foi expulso da guilda &f" + guild.getName() + "&c.");
-                        }
-                    }
                     openMembersMenu(player, guild);
                 } else if (canPromote && click.getClick().isLeftClick()) {
                     GuildRole nextRole = member.getRole() == GuildRole.MEMBER ? GuildRole.OFFICER : GuildRole.LEADER;
@@ -868,19 +857,9 @@ public final class JavaGui implements Listener {
                 } else if (click.getClick().isRightClick()) {
                     OperationResult<GuildRelationType> res = guildManager.setRival(player.getUniqueId(), other.getId());
                     visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                    if (res.success() && res.value() != null) {
-                        visualManager.notifyGuild(other, "&cA guilda &f" + guild.getName() + " &cmarcou vocês como rivais.", null);
-                    }
                 } else if (click.getClick().isLeftClick()) {
                     OperationResult<GuildRelationType> res = guildManager.requestOrAcceptAlly(player.getUniqueId(), other.getId());
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                    if (res.success() && res.value() != null) {
-                        if (res.value() == GuildRelationType.ALLY) {
-                            visualManager.notifyGuild(other, "&aAgora vocês são aliados da guilda &f" + guild.getName() + "&a!", null);
-                        } else {
-                            platformUI.notifyAllyRequest(guild, other);
-                        }
-                    }
                 }
                 openDiplomacyMenu(player, guild);
             });

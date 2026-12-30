@@ -298,11 +298,6 @@ public final class PlatformUI {
         String serialized = BannerSerializer.serialize(hand);
         OperationResult<Guild> res = guildManager.setBanner(player.getUniqueId(), serialized);
         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-        if (res.success() && res.value() != null) {
-            visualManager.notifyGuild(res.value(),
-                    "&eO líder definiu uma nova bandeira para a guilda: &f" + BannerSerializer.describe(serialized) + "&e!",
-                    player.getUniqueId());
-        }
         return res.success();
     }
 
@@ -351,12 +346,6 @@ public final class PlatformUI {
         );
         OperationResult<GuildHome> res = guildManager.setHome(player.getUniqueId(), home);
         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-        if (res.success() && res.value() != null) {
-            guildManager.getGuildOf(player.getUniqueId()).ifPresent(guild ->
-                    visualManager.notifyGuild(guild,
-                            "&eO líder marcou a base da guilda em &f" + home.formatCoordinates() + "&e.",
-                            player.getUniqueId()));
-        }
         return res.success();
     }
 

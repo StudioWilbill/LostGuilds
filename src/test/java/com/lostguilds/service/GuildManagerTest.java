@@ -316,11 +316,24 @@ class GuildManagerTest {
         assertFalse(manager.rejectFunctionRequest(officerA, member).success());
 
         // Officer can kick regular Member (with 2 officers, requires majority vote)
+        java.util.List<UUID> kickedCallbacks = new java.util.ArrayList<>();
+        manager.setOnMemberKicked((g, m) -> kickedCallbacks.add(m.getUuid()));
         assertTrue(manager.kickMember(officerA, member).success());
         int officerVoteId = manager.getActiveVotes(guild.getId()).get(0).getId();
         assertTrue(manager.castVote(officerB, officerVoteId, true).success());
         assertFalse(guild.hasMember(member));
+        assertEquals(java.util.List.of(member), kickedCallbacks);
         assertTrue(manager.getPendingFunctionRequests(guild.getId()).isEmpty());
+
+        // Officer invite approved by vote fires onInviteSent callback
+        UUID invitee = UUID.randomUUID();
+        java.util.List<UUID> invitedCallbacks = new java.util.ArrayList<>();
+        manager.setOnInviteSent((targetUuid, inv) -> invitedCallbacks.add(targetUuid));
+        assertTrue(manager.invitePlayer(officerA, "OficialA", invitee, "Convidado").success());
+        int inviteVoteId = manager.getActiveVotes(guild.getId()).get(0).getId();
+        assertTrue(manager.castVote(officerB, inviteVoteId, true).success());
+        assertEquals(java.util.List.of(invitee), invitedCallbacks);
+        assertEquals(1, manager.getPendingInvites(invitee).size());
     }
 
     @Test

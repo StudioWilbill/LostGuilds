@@ -156,14 +156,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         }
         OperationResult<GuildInvite> res = guildManager.invitePlayer(
                 player.getUniqueId(), player.getName(), target.getUniqueId(), target.getName());
-        if (res.success()) {
-            visualManager.send(player, "&a" + res.message());
-            if (res.value() != null) {
-                platformUI.notifyInviteReceived(target, res.value());
-            }
-        } else {
-            visualManager.send(player, "&c" + res.message());
-        }
+        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
     }
 
     private void handleAccept(Player player, String[] args) {
@@ -239,14 +232,8 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleDisband(Player player) {
-        Optional<Guild> before = guildManager.getGuildOf(player.getUniqueId());
         OperationResult<Guild> res = guildManager.disbandGuild(player.getUniqueId());
         visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-        if (res.success() && before.isPresent() && guildManager.getGuildById(before.get().getId()).isEmpty()) {
-            visualManager.notifyGuild(before.get(),
-                    "&cA guilda &f" + before.get().getName() + " &cfoi desfeita pelo líder.",
-                    player.getUniqueId());
-        }
     }
 
     private void handleKick(Player player, String[] args) {
@@ -267,12 +254,6 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         }
         OperationResult<GuildMember> res = guildManager.kickMember(player.getUniqueId(), target.get().getUuid());
         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-        if (res.success() && res.value() != null) {
-            Player kicked = Bukkit.getPlayer(target.get().getUuid());
-            if (kicked != null) {
-                visualManager.send(kicked, "&cVocê foi expulso da guilda &f" + guild.getName() + "&c.");
-            }
-        }
     }
 
     private void handlePromote(Player player, String[] args) {
@@ -349,11 +330,6 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         }
         OperationResult<GuildMember> res = guildManager.transferLeadership(player.getUniqueId(), target.get().getUuid());
         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-        if (res.success() && res.value() != null) {
-            visualManager.notifyGuild(guild,
-                    "&6" + target.get().getLastKnownName() + " &eagora é o novo Líder da guilda!",
-                    player.getUniqueId());
-        }
     }
 
     private void handleTag(Player player, String[] args) {
@@ -431,20 +407,10 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
             case ALLY -> {
                 OperationResult<GuildRelationType> res = guildManager.requestOrAcceptAlly(player.getUniqueId(), target.getId());
                 visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                if (res.success() && res.value() != null) {
-                    if (res.value() == GuildRelationType.ALLY) {
-                        visualManager.notifyGuild(target, "&aAgora vocês são aliados da guilda &f" + own.getName() + "&a!", null);
-                    } else {
-                        platformUI.notifyAllyRequest(own, target);
-                    }
-                }
             }
             case RIVAL -> {
                 OperationResult<GuildRelationType> res = guildManager.setRival(player.getUniqueId(), target.getId());
                 visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                if (res.success() && res.value() != null) {
-                    visualManager.notifyGuild(target, "&cA guilda &f" + own.getName() + " &cmarcou vocês como rivais.", null);
-                }
             }
             case NEUTRAL -> {
                 OperationResult<GuildRelationType> res = guildManager.setNeutral(player.getUniqueId(), target.getId());

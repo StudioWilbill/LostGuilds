@@ -124,6 +124,37 @@ public final class LostGuildsPlugin extends JavaPlugin {
                 visualManager.notifyGuild(b, "&a&lPAZ! &fAcordo de paz firmado com &e[" + a.getTag() + "] " + a.getName() + "&f!", null);
             }
         });
+        guildManager.setOnInviteSent((targetUuid, invite) -> {
+            org.bukkit.entity.Player target = Bukkit.getPlayer(targetUuid);
+            if (target != null && target.isOnline()) {
+                platformUI.notifyInviteReceived(target, invite);
+            }
+        });
+        guildManager.setOnMemberKicked((guild, target) -> {
+            org.bukkit.entity.Player kicked = Bukkit.getPlayer(target.getUuid());
+            if (kicked != null && kicked.isOnline()) {
+                visualManager.send(kicked, "&cVocê foi expulso da guilda &f" + guild.getName() + "&c.");
+            }
+        });
+        guildManager.setOnLeadershipTransferred((guild, newLeader) -> visualManager.notifyGuild(guild,
+                "&6" + newLeader.getLastKnownName() + " &eagora é o novo Líder da guilda!",
+                newLeader.getUuid()));
+        guildManager.setOnGuildDisbandedNotify(guild -> visualManager.notifyGuild(guild,
+                "&cA guilda &f" + guild.getName() + " &cfoi desfeita.",
+                null));
+        guildManager.setOnAllyRequested((requester, target) -> platformUI.notifyAllyRequest(requester, target));
+        guildManager.setOnAllyFormed((own, requester) -> visualManager.notifyGuild(requester,
+                "&aAgora vocês são aliados da guilda &f" + own.getName() + "&a!",
+                null));
+        guildManager.setOnRivalMarked((own, target) -> visualManager.notifyGuild(target,
+                "&cA guilda &f" + own.getName() + " &cmarcou vocês como rivais.",
+                null));
+        guildManager.setOnBannerChanged((guild, bannerData) -> visualManager.notifyGuild(guild,
+                "&eNova bandeira definida para a guilda: &f" + com.lostguilds.visual.BannerSerializer.describe(bannerData) + "&e!",
+                null));
+        guildManager.setOnHomeSet((guild, home) -> visualManager.notifyGuild(guild,
+                "&eA base da guilda foi marcada em &f" + home.formatCoordinates() + "&e.",
+                null));
 
         platformUI = new PlatformUI(this, guildManager, visualManager, chestManager);
 

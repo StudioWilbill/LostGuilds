@@ -6,6 +6,7 @@ import com.lostguilds.model.GuildHome;
 import com.lostguilds.service.GuildManager;
 import com.lostguilds.visual.VisualManager;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
@@ -18,6 +19,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -33,6 +36,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class DeathChestListener implements Listener {
     private static final Set<Material> REPLACEABLE_SPACE = EnumSet.of(
@@ -55,6 +60,7 @@ public final class DeathChestListener implements Listener {
     private final VisualManager visualManager;
     private final NamespacedKey deathChestKey;
     private final NamespacedKey deathChestOwnerKey;
+    private final Map<UUID, Location> lastDeathChestLocation = new ConcurrentHashMap<>();
 
     public DeathChestListener(LostGuildsPlugin plugin, GuildManager guildManager, VisualManager visualManager) {
         this.plugin = plugin;
@@ -108,6 +114,29 @@ public final class DeathChestListener implements Listener {
             }
         }
         halfInventory.clear();
+        String ownerUuid = chestState.getPersistentDataContainer().get(deathChestOwnerKey, PersistentDataType.STRING);
+        if (ownerUuid != null) {
+            try {
+                lastDeathChestLocation.remove(UUID.fromString(ownerUuid));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        filterDeathChestsFromExplosion(event.blockList());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        filterDeathChestsFromExplosion(event.blockList());
+    }
+
+    private void filterDeathChestsFromExplosion(List<Block> blocks) {
+        blocks.removeIf(block -> block.getType() == Material.CHEST
+                && block.getState() instanceof org.bukkit.block.Chest chestState
+                && isDeathChest(chestState));
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -155,6 +184,34 @@ public final class DeathChestListener implements Listener {
         int searchRadius = Math.max(1, plugin.getConfig().getInt("death-chest.search-radius", 15));
         int heightRange = Math.max(0, plugin.getConfig().getInt("death-chest.search-height-range", 6));
 
+        Optional<org.bukkit.block.Chest> existingChestOpt = findExistingDeathChest(player.getUniqueId(), world, home, searchRadius, heightRange);
+        if (existingChestOpt.isPresent()) {
+            org.bukkit.block.Chest existingChest = existingChestOpt.get();
+            Inventory chestInventory = existingChest.getInventory();
+            Map<Integer, ItemStack> overflow = chestInventory.addItem(itemsToStore.toArray(ItemStack[]::new));
+
+            event.getDrops().clear();
+            if (!overflow.isEmpty()) {
+                event.getDrops().addAll(overflow.values());
+            }
+
+            Block anchor = existingChest.getBlock();
+            lastDeathChestLocation.put(player.getUniqueId(), anchor.getLocation());
+            visualManager.send(player, "&aSeus itens foram guardados no seu baú de recuperação existente em &fX: "
+                    + anchor.getX() + ", Y: " + anchor.getY() + ", Z: " + anchor.getZ()
+                    + " (" + world.getName() + ")&a.");
+
+            if (plugin.getConfig().getBoolean("death-chest.notify-guild", true)) {
+                visualManager.notifyGuild(
+                        guild,
+                        "&eOs novos itens de &f" + player.getName() + " &eforam guardados no baú de recuperação da base (&f"
+                                + anchor.getX() + ", " + anchor.getY() + ", " + anchor.getZ() + "&e).",
+                        player.getUniqueId()
+                );
+            }
+            return;
+        }
+
         Optional<ChestPlacement> placementOpt = findDoubleChestSpot(world, home, searchRadius, heightRange);
         if (placementOpt.isEmpty()) {
             placementOpt = findHighestFallbackSpot(world, home);
@@ -167,6 +224,7 @@ public final class DeathChestListener implements Listener {
 
         ChestPlacement placement = placementOpt.get();
         placeDoubleChest(placement, player, guild);
+        lastDeathChestLocation.put(player.getUniqueId(), placement.first().getLocation());
 
         org.bukkit.block.Chest chestState = (org.bukkit.block.Chest) placement.first().getState();
         Inventory chestInventory = chestState.getInventory();
@@ -203,6 +261,44 @@ public final class DeathChestListener implements Listener {
             event.getDrops().clear();
             visualManager.send(player, "&cNão foi encontrado espaço livre na base para o baú de recuperação.");
         }
+    }
+
+    private Optional<org.bukkit.block.Chest> findExistingDeathChest(UUID ownerUuid, World world, GuildHome home, int searchRadius, int heightRange) {
+        String expectedOwner = ownerUuid.toString();
+        Location cached = lastDeathChestLocation.get(ownerUuid);
+        if (cached != null && cached.getWorld() != null && cached.getWorld().equals(world)) {
+            ensureChunkLoaded(world, cached.getBlockX(), cached.getBlockZ());
+            Block cachedBlock = cached.getBlock();
+            if (isOwnedDeathChest(cachedBlock, expectedOwner)) {
+                return Optional.of((org.bukkit.block.Chest) cachedBlock.getState());
+            }
+            lastDeathChestLocation.remove(ownerUuid);
+        }
+
+        int minY = Math.max(world.getMinHeight(), home.y() - heightRange);
+        int maxY = Math.min(world.getMaxHeight() - 1, home.y() + heightRange);
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
+                int x = home.x() + dx;
+                int z = home.z() + dz;
+                for (int y = minY; y <= maxY; y++) {
+                    Block block = world.getBlockAt(x, y, z);
+                    if (isOwnedDeathChest(block, expectedOwner)) {
+                        lastDeathChestLocation.put(ownerUuid, block.getLocation());
+                        return Optional.of((org.bukkit.block.Chest) block.getState());
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private boolean isOwnedDeathChest(Block block, String expectedOwnerUuid) {
+        if (block.getType() != Material.CHEST || !(block.getState() instanceof org.bukkit.block.Chest chestState)) {
+            return false;
+        }
+        String owner = chestState.getPersistentDataContainer().get(deathChestOwnerKey, PersistentDataType.STRING);
+        return expectedOwnerUuid.equals(owner);
     }
 
     private Optional<ChestPlacement> findDoubleChestSpot(World world, GuildHome home, int radius, int heightRange) {

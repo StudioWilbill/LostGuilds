@@ -71,6 +71,15 @@ public final class GuildManager {
     private BiConsumer<Guild, Guild> onWarDeclared = (a, b) -> {};
     private BiConsumer<Guild, Guild> onPeaceSigned = (a, b) -> {};
     private BiConsumer<Guild, Guild> onPeaceRequested = (requester, target) -> {};
+    private BiConsumer<UUID, GuildInvite> onInviteSent = (targetUuid, invite) -> {};
+    private BiConsumer<Guild, GuildMember> onMemberKicked = (guild, target) -> {};
+    private BiConsumer<Guild, GuildMember> onLeadershipTransferred = (guild, newLeader) -> {};
+    private Consumer<Guild> onGuildDisbandedNotify = ignored -> {};
+    private BiConsumer<Guild, Guild> onAllyRequested = (requester, target) -> {};
+    private BiConsumer<Guild, Guild> onAllyFormed = (guildA, guildB) -> {};
+    private BiConsumer<Guild, Guild> onRivalMarked = (actorGuild, targetGuild) -> {};
+    private BiConsumer<Guild, String> onBannerChanged = (guild, bannerData) -> {};
+    private BiConsumer<Guild, GuildHome> onHomeSet = (guild, home) -> {};
 
     public GuildManager(GuildStorage storage, GuildSettings settings) {
         this.storage = storage;
@@ -115,6 +124,42 @@ public final class GuildManager {
 
     public void setOnPeaceRequested(BiConsumer<Guild, Guild> onPeaceRequested) {
         this.onPeaceRequested = onPeaceRequested != null ? onPeaceRequested : (requester, target) -> {};
+    }
+
+    public void setOnInviteSent(BiConsumer<UUID, GuildInvite> onInviteSent) {
+        this.onInviteSent = onInviteSent != null ? onInviteSent : (targetUuid, invite) -> {};
+    }
+
+    public void setOnMemberKicked(BiConsumer<Guild, GuildMember> onMemberKicked) {
+        this.onMemberKicked = onMemberKicked != null ? onMemberKicked : (guild, target) -> {};
+    }
+
+    public void setOnLeadershipTransferred(BiConsumer<Guild, GuildMember> onLeadershipTransferred) {
+        this.onLeadershipTransferred = onLeadershipTransferred != null ? onLeadershipTransferred : (guild, newLeader) -> {};
+    }
+
+    public void setOnGuildDisbandedNotify(Consumer<Guild> onGuildDisbandedNotify) {
+        this.onGuildDisbandedNotify = onGuildDisbandedNotify != null ? onGuildDisbandedNotify : ignored -> {};
+    }
+
+    public void setOnAllyRequested(BiConsumer<Guild, Guild> onAllyRequested) {
+        this.onAllyRequested = onAllyRequested != null ? onAllyRequested : (requester, target) -> {};
+    }
+
+    public void setOnAllyFormed(BiConsumer<Guild, Guild> onAllyFormed) {
+        this.onAllyFormed = onAllyFormed != null ? onAllyFormed : (guildA, guildB) -> {};
+    }
+
+    public void setOnRivalMarked(BiConsumer<Guild, Guild> onRivalMarked) {
+        this.onRivalMarked = onRivalMarked != null ? onRivalMarked : (actorGuild, targetGuild) -> {};
+    }
+
+    public void setOnBannerChanged(BiConsumer<Guild, String> onBannerChanged) {
+        this.onBannerChanged = onBannerChanged != null ? onBannerChanged : (guild, bannerData) -> {};
+    }
+
+    public void setOnHomeSet(BiConsumer<Guild, GuildHome> onHomeSet) {
+        this.onHomeSet = onHomeSet != null ? onHomeSet : (guild, home) -> {};
     }
 
     public void updateSettings(GuildSettings settings) {
@@ -361,6 +406,7 @@ public final class GuildManager {
         );
         pendingInvites.computeIfAbsent(targetUuid, ignored -> new ConcurrentHashMap<>())
                 .put(guild.getId(), invite);
+        onInviteSent.accept(targetUuid, invite);
 
         return OperationResult.ok("Convite enviado para &f" + targetName + "&a!", invite);
     }
@@ -612,6 +658,9 @@ public final class GuildManager {
         String msg = leavingLastMember
                 ? "Você saiu e a guilda &f" + guild.getName() + " &cfoi desfeita por ficar sem membros."
                 : "A guilda &f" + guild.getName() + " &cfoi desfeita.";
+        if (!leavingLastMember) {
+            onGuildDisbandedNotify.accept(guild);
+        }
         return OperationResult.ok(msg, guild);
     }
 
@@ -665,6 +714,7 @@ public final class GuildManager {
         handleTypeTransition(guild, previousType);
         reevaluateVotesOnMemberChange(guild);
         onVisualUpdate.run();
+        onMemberKicked.accept(guild, target);
 
         return OperationResult.ok("&f" + target.getLastKnownName() + " &cfoi expulso da guilda.", target);
     }
@@ -983,6 +1033,7 @@ public final class GuildManager {
 
         handleTypeTransition(guild, previousType);
         reevaluateVotesOnMemberChange(guild);
+        onLeadershipTransferred.accept(guild, target);
         return OperationResult.ok("Liderança transferida para &f" + target.getLastKnownName() + "&a!", target);
     }
 
@@ -1085,6 +1136,7 @@ public final class GuildManager {
             return OperationResult.fail("Erro ao salvar a bandeira da guilda.");
         }
 
+        onBannerChanged.accept(guild, bannerData);
         return OperationResult.ok("Bandeira da guilda &f" + guild.getName() + " &adefinida com sucesso!", guild);
     }
 
@@ -1178,6 +1230,7 @@ public final class GuildManager {
 
         uncacheHome(guild.getId(), previousHome);
         cacheHome(guild.getId(), home);
+        onHomeSet.accept(guild, home);
         return OperationResult.ok("Coordenadas da base definidas: &f" + home.formatCoordinates(), home);
     }
 
@@ -1315,6 +1368,7 @@ public final class GuildManager {
         );
         pendingAllyRequests.computeIfAbsent(target.getId(), ignored -> new ConcurrentHashMap<>())
                 .put(own.getId(), req);
+        onAllyRequested.accept(own, target);
 
         return OperationResult.ok("Pedido de aliança enviado para &f" + target.getName() + "&a!", GuildRelationType.NEUTRAL);
     }
@@ -1374,6 +1428,7 @@ public final class GuildManager {
         if (otherReqs != null) {
             otherReqs.remove(own.getId());
         }
+        onAllyFormed.accept(own, requester);
 
         return OperationResult.ok("Aliança firmada com &f" + requester.getName() + "&a!", GuildRelationType.ALLY);
     }
@@ -1454,6 +1509,7 @@ public final class GuildManager {
         if (ownReqs != null) {
             ownReqs.remove(target.getId());
         }
+        onRivalMarked.accept(own, target);
 
         return OperationResult.ok("&f" + target.getName() + " &cagora é uma guilda rival.", GuildRelationType.RIVAL);
     }

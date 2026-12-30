@@ -513,13 +513,6 @@ public final class BedrockForms {
                 actions.add(() -> {
                     OperationResult<GuildRelationType> res = guildManager.requestOrAcceptAlly(player.getUniqueId(), target.getId());
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                    if (res.success() && res.value() != null) {
-                        if (res.value() == GuildRelationType.ALLY) {
-                            visualManager.notifyGuild(target, "&aAgora vocês são aliados da guilda &f" + guild.getName() + "&a!", null);
-                        } else {
-                            platformUI.notifyAllyRequest(guild, target);
-                        }
-                    }
                     openDiplomacyForm(player, guild);
                 });
             }
@@ -529,9 +522,6 @@ public final class BedrockForms {
                 actions.add(() -> {
                     OperationResult<GuildRelationType> res = guildManager.setRival(player.getUniqueId(), target.getId());
                     visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                    if (res.success() && res.value() != null) {
-                        visualManager.notifyGuild(target, "&cA guilda &f" + guild.getName() + " &cmarcou vocês como rivais.", null);
-                    }
                     openDiplomacyForm(player, guild);
                 });
             }
@@ -894,12 +884,6 @@ public final class BedrockForms {
                     if (response.clickedFirst()) {
                         OperationResult<GuildMember> res = guildManager.kickMember(player.getUniqueId(), target.getUuid());
                         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                        if (res.success() && res.value() != null) {
-                            Player kickedOnline = Bukkit.getPlayer(target.getUuid());
-                            if (kickedOnline != null) {
-                                visualManager.send(kickedOnline, "&cVocê foi expulso da guilda &f" + guild.getName() + "&c.");
-                            }
-                        }
                     }
                     openMembersForm(player, guild);
                 }))
@@ -918,11 +902,6 @@ public final class BedrockForms {
                     if (response.clickedFirst()) {
                         OperationResult<GuildMember> res = guildManager.transferLeadership(player.getUniqueId(), target.getUuid());
                         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                        if (res.success() && res.value() != null) {
-                            visualManager.notifyGuild(guild,
-                                    "&6" + target.getLastKnownName() + " &eagora é o novo Líder da guilda!",
-                                    player.getUniqueId());
-                        }
                     }
                     openMainMenu(player);
                 }))
@@ -961,11 +940,6 @@ public final class BedrockForms {
                     if (response.clickedFirst()) {
                         OperationResult<Guild> res = guildManager.disbandGuild(player.getUniqueId());
                         visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                        if (res.success() && guildManager.getGuildById(guild.getId()).isEmpty()) {
-                            visualManager.notifyGuild(guild,
-                                    "&cA guilda &f" + guild.getName() + " &cfoi desfeita pelo líder.",
-                                    player.getUniqueId());
-                        }
                     } else {
                         openMainMenu(player);
                     }
