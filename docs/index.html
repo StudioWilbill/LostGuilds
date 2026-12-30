@@ -55,7 +55,7 @@
 
           <p class="hero-lead">Guildas para quem joga no PC e no celular no mesmo servidor.</p>
           <p class="hero-body">
-            O Lost Guilds junta jogadores de Java e Bedrock na mesma guilda. Quem entra pelo PC usa menu de baú clicável, e quem joga no celular recebe os formulários nativos do Floodgate. O plugin também protege o terreno da base e guarda o inventário de quem morre num baú trancado perto dela.
+            O Lost Guilds junta jogadores de Java e Bedrock na mesma guilda. Quem entra pelo PC usa menu de baú clicável, e quem joga no celular recebe os formulários nativos do Floodgate. O plugin protege o terreno da base, organiza votações por maioria, dispara guerra automática entre rivais e guarda o inventário de quem morre num baú trancado na base.
           </p>
 
           <div class="hero-cta-row">
@@ -92,7 +92,7 @@
         <div class="section-header-inline">
           <h2 class="section-title-dark">O que o plugin faz</h2>
           <p class="section-sub-dark">
-            Cinco blocos pensados para o survival em grupo, sem encher o servidor de comando complicado.
+            Tudo pensado para o survival em grupo, da proteção de base às votações internas da guilda.
           </p>
         </div>
 
@@ -133,7 +133,7 @@
               <p class="zine-kicker">Território</p>
               <h3 class="zine-title">Base protegida e bandeira no tear</h3>
               <p class="zine-desc">
-                Protege um raio de 100 blocos contra quebra, fogo, explosões e invasão de baús, além de salvar qualquer bandeira feita no tear como símbolo oficial. O <code>/g home</code> mostra só as coordenadas no chat para manter a caminhada no survival.
+                Protege um raio de 100 blocos contra quebra, fogo, explosões, pistões na borda, fluidos, dispensers, pisoteio de plantações, invasão de baús e dano em animais ou aldeões. Também salva qualquer bandeira feita no tear, e o <code>/g home</code> mostra só as coordenadas no chat para manter a caminhada no survival.
               </p>
               <div class="zine-spec">Raio de 100 blocos configurável</div>
             </div>
@@ -154,7 +154,7 @@
               <p class="zine-kicker">Inventário</p>
               <h3 class="zine-title">Baú da guilda e espólio na morte</h3>
               <p class="zine-desc">
-                O grupo divide um baú virtual de 27 slots salvo em SQLite. Com a base marcada, quem morre tem os itens guardados num baú duplo de 54 slots ali perto, trancado só para o dono e imune a funil.
+                O grupo divide um baú virtual de 27 slots salvo em SQLite. Com a base marcada, quem morre tem os itens guardados num baú duplo de 54 slots na base, protegido contra explosões e funis. Se o jogador morrer de novo com um baú já ativo ali, os novos itens entram no mesmo baú.
               </p>
               <div class="zine-spec">SQLite (27 slots) + Espólio (54 slots)</div>
             </div>
@@ -172,12 +172,12 @@
               >
             </div>
             <div class="zine-body">
-              <p class="zine-kicker">Política e staff</p>
-              <h3 class="zine-title">Diplomacia, chat fechado e avisos</h3>
+              <p class="zine-kicker">Política, guerra e staff</p>
+              <h3 class="zine-title">Diplomacia, guerra automática e avisos</h3>
               <p class="zine-desc">
-                Feche alianças, marque guildas rivais e converse só com o seu grupo pelo <code>/gc</code>. Para a administração, o comando <code>/aviso</code> fixa comunicados coloridos na Boss Bar de todo mundo online.
+                Feche alianças, marque rivais e converse só com o grupo pelo <code>/gc</code>. Abater um Líder ou Oficial de outra guilda coloca os dois lados em guerra automática até ambos assinarem o <code>/g paz</code>, enquanto o <code>/aviso</code> fixa comunicados na Boss Bar.
               </p>
-              <div class="zine-spec">Alianças + Chat /gc + Boss Bar</div>
+              <div class="zine-spec">Alianças + Guerra (/g paz) + Chat /gc + Boss Bar</div>
             </div>
           </article>
 
@@ -208,6 +208,36 @@
                 <li><strong>Ferreiro:</strong> Resistência ao Fogo I e 20% menos custo na bigorna</li>
               </ul>
               <div class="zine-spec">1 cargo de hierarquia + 1 função opcional • Placeholder %lostguilds_function%</div>
+            </div>
+          </article>
+
+          <article class="zine-card zine-card--wide">
+            <div class="zine-art-wrap zine-art-wrap--mint">
+              <img
+                class="zine-art"
+                src="img/card-sgg.jpg"
+                width="480"
+                height="480"
+                loading="lazy"
+                alt="Junio depositando um voto verde numa urna de madeira enquanto Luis segura uma placa com X vermelho"
+              >
+            </div>
+            <div class="zine-body">
+              <p class="zine-kicker">Sistema Genérico de Guildas (SGG)</p>
+              <h3 class="zine-title">Governo dinâmico, votação da maioria e guilda aberta</h3>
+              <p class="zine-desc">
+                Uma guilda pode ter vários Líderes ou nenhum. Quando um cargo de decisão reúne 2 ou mais membros, ações administrativas abrem votação por maioria estrita salva em SQLite. Sem Líderes, a decisão passa para os Oficiais ou para todos os Membros, e o <code>/g aberta</code> libera entrada direta pelo <code>/g entrar</code>.
+              </p>
+              <ul class="sgg-types-grid" aria-label="Classificações do Sistema Genérico de Guildas">
+                <li><span>Em Formação</span><span class="sgg-tag">[FOR]</span></li>
+                <li><span>Autocracia</span><span class="sgg-tag">[AUT]</span></li>
+                <li><span>Militarismo</span><span class="sgg-tag">[MIL]</span></li>
+                <li><span>Oligarquia</span><span class="sgg-tag">[OLI]</span></li>
+                <li><span>República</span><span class="sgg-tag">[REP]</span></li>
+                <li><span>Comuna</span><span class="sgg-tag">[COM]</span></li>
+                <li><span>Anarquia (aberta)</span><span class="sgg-tag">[ANA]</span></li>
+              </ul>
+              <div class="zine-spec">Votações /g votacoes • Entrada livre /g entrar • Placeholders %lostguilds_type% e %lostguilds_in_war%</div>
             </div>
           </article>
         </div>
@@ -260,7 +290,31 @@
                 <code class="command-code">/g funcao</code>
                 <span class="copy-pill" data-copy-badge>Copiar</span>
               </span>
-              <span class="command-desc">Abre o menu de funções na base, pede troca de função para o Líder aprovar ou atribui uma função direto.</span>
+              <span class="command-desc">Abre o menu de funções na base, pede troca de função para a liderança aprovar ou atribui uma função direto.</span>
+            </button>
+
+            <button class="command-item" type="button" data-copy-cmd="/g votacoes">
+              <span class="command-top">
+                <code class="command-code">/g votacoes</code>
+                <span class="copy-pill" data-copy-badge>Copiar</span>
+              </span>
+              <span class="command-desc">Lista votações ativas da guilda; use <code>/g votar &lt;id&gt; &lt;sim|nao&gt;</code> para registrar o seu voto.</span>
+            </button>
+
+            <button class="command-item" type="button" data-copy-cmd="/g paz">
+              <span class="command-top">
+                <code class="command-code">/g paz &lt;tag|nome&gt;</code>
+                <span class="copy-pill" data-copy-badge>Copiar</span>
+              </span>
+              <span class="command-desc">Envia ou confirma um acordo de paz para encerrar uma guerra automática entre guildas.</span>
+            </button>
+
+            <button class="command-item" type="button" data-copy-cmd="/g entrar">
+              <span class="command-top">
+                <code class="command-code">/g entrar &lt;tag|nome&gt;</code>
+                <span class="copy-pill" data-copy-badge>Copiar</span>
+              </span>
+              <span class="command-desc">Entra direto em uma guilda marcada como aberta pelo comando <code>/g aberta</code> ou em Anarquia.</span>
             </button>
 
             <button class="command-item" type="button" data-copy-cmd="/gc">
