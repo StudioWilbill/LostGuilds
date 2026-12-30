@@ -9,6 +9,7 @@ import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildMember;
 import com.lostguilds.model.GuildRelationType;
 import com.lostguilds.model.GuildRole;
+import com.lostguilds.model.GuildVote;
 import com.lostguilds.service.GuildManager;
 import com.lostguilds.service.OperationResult;
 import com.lostguilds.visual.BannerSerializer;
@@ -112,6 +113,28 @@ public final class JavaGui implements Listener {
                 visualManager.colorize(guild.getColor().getLegacyCode() + "&l[" + guild.getTag() + "] &f" + guild.getName()));
         holder.setInventory(inv);
         fillBorder(inv);
+
+        List<String> statusLore = new java.util.ArrayList<>();
+        statusLore.add("&7Tipo: " + guild.getType().getFormattedName());
+        statusLore.add("&7Status: " + (guild.isOfficial() ? "&aOficial" : "&eEm Formação"));
+        statusLore.add("&7Entrada: " + (guild.isOpen() ? "&aAberta (sem convite)" : "&cFechada (somente convite)"));
+        if (role == GuildRole.LEADER) {
+            statusLore.add("");
+            statusLore.add(guild.getType() == com.lostguilds.model.GuildType.ANARQUIA
+                    ? "&eAnarquia permanece aberta automaticamente"
+                    : "&eClique para " + (guild.isOpen() ? "fechar" : "abrir") + " a guilda");
+        }
+        setButton(holder, inv, 4,
+                createItem(guild.isOpen() ? Material.OAK_DOOR : Material.IRON_DOOR,
+                        guild.getColor().getLegacyCode() + "&l[" + guild.getTag() + "] &f" + guild.getName(),
+                        statusLore),
+                click -> {
+                    if (role == GuildRole.LEADER) {
+                        OperationResult<Guild> res = guildManager.toggleGuildOpen(player.getUniqueId());
+                        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                        openInGuildMenu(player, guild);
+                    }
+                });
 
         setButton(holder, inv, 10,
                 createItem(Material.PLAYER_HEAD, "&b&lMembros &7(" + guild.getMemberCount() + ")", List.of(
@@ -228,10 +251,14 @@ public final class JavaGui implements Listener {
 
         int allyCount = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.ALLY).size();
         int rivalCount = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.RIVAL).size();
+        int warCount = guildManager.getWarCount(guild.getId());
         int pendingAllies = guildManager.getPendingAllyRequests(guild.getId()).size();
         List<String> diploLore = new java.util.ArrayList<>();
         diploLore.add("&aAliadas: &f" + allyCount);
         diploLore.add("&cRivais: &f" + rivalCount);
+        if (warCount > 0) {
+            diploLore.add("&4&lEm Guerra: &c" + warCount);
+        }
         if (pendingAllies > 0) {
             diploLore.add("&ePedidos de aliança: &f" + pendingAllies);
         }
@@ -240,6 +267,18 @@ public final class JavaGui implements Listener {
         setButton(holder, inv, 24,
                 createItem(Material.SHIELD, "&3&lDiplomacia", diploLore),
                 click -> openDiplomacyMenu(player, guild));
+
+        List<GuildVote> activeVotes = guildManager.getActiveVotes(guild.getId());
+        setButton(holder, inv, 19,
+                createItem(activeVotes.isEmpty() ? Material.PAPER : Material.WRITABLE_BOOK,
+                        "&e&lVotações &7(" + activeVotes.size() + ")",
+                        List.of(
+                                "&7Votações ativas: &f" + activeVotes.size(),
+                                "&7Vote em decisões da maioria.",
+                                "",
+                                "&eClique para abrir"
+                        )),
+                click -> openVotesMenu(player, guild));
 
         List<String> homeLore = new java.util.ArrayList<>();
         if (guild.hasHome()) {
@@ -282,7 +321,7 @@ public final class JavaGui implements Listener {
                     click -> openConfirmMenu(player, "&c&lDesfazer " + guild.getName() + "?", () -> {
                         OperationResult<Guild> res = guildManager.disbandGuild(player.getUniqueId());
                         visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                        if (res.success()) {
+                        if (res.success() && guildManager.getGuildById(guild.getId()).isEmpty()) {
                             visualManager.notifyGuild(guild,
                                     "&cA guilda &f" + guild.getName() + " &cfoi desfeita pelo líder.",
                                     player.getUniqueId());
@@ -332,15 +371,24 @@ public final class JavaGui implements Listener {
             lore.add("&7Função: " + member.getFunctionRole().getColorCode() + member.getFunctionRole().getDisplayName());
             lore.add("&7Status: " + (online ? "&aOnline" : "&7Offline"));
 
-            boolean canPromoteOrDemote = actorRole.canManageRoles() && !member.getUuid().equals(player.getUniqueId());
+            boolean isSelf = member.getUuid().equals(player.getUniqueId());
+            boolean canManage = actorRole.canManageRoles();
+            boolean canPromote = canManage && !isSelf && member.getRole() != GuildRole.LEADER;
+            boolean canDemote = (canManage && member.getRole() != GuildRole.MEMBER)
+                    || (isSelf && actorRole == GuildRole.OFFICER);
             boolean canSetFunction = actorRole == GuildRole.LEADER;
-            boolean canKick = actorRole.canKick(member.getRole()) && !member.getUuid().equals(player.getUniqueId());
+            boolean canKick = actorRole.canKick(member.getRole()) && !isSelf;
 
-            if (canPromoteOrDemote) {
+            if (canPromote || canDemote) {
                 lore.add("");
-                lore.add(member.getRole() == GuildRole.MEMBER
-                        ? "&eClique esquerdo: &bPromover para Oficial"
-                        : "&eClique esquerdo: &eRebaixar para Membro");
+            }
+            if (canPromote) {
+                GuildRole nextRole = member.getRole() == GuildRole.MEMBER ? GuildRole.OFFICER : GuildRole.LEADER;
+                lore.add("&eClique esquerdo: &bPromover para " + nextRole.getDisplayName());
+            }
+            if (canDemote) {
+                GuildRole prevRole = member.getRole() == GuildRole.LEADER ? GuildRole.OFFICER : GuildRole.MEMBER;
+                lore.add("&eClique direito: &eRebaixar para " + prevRole.getDisplayName());
             }
             if (canSetFunction) {
                 lore.add("&dShift + Esquerdo: &dDefinir função");
@@ -358,16 +406,21 @@ public final class JavaGui implements Listener {
                 } else if (canKick && click.getClick() == ClickType.SHIFT_RIGHT) {
                     OperationResult<GuildMember> res = guildManager.kickMember(player.getUniqueId(), member.getUuid());
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                    if (res.success()) {
+                    if (res.success() && res.value() != null) {
                         Player kicked = Bukkit.getPlayer(member.getUuid());
                         if (kicked != null) {
                             visualManager.send(kicked, "&cVocê foi expulso da guilda &f" + guild.getName() + "&c.");
                         }
                     }
                     openMembersMenu(player, guild);
-                } else if (canPromoteOrDemote && click.getClick().isLeftClick()) {
-                    GuildRole nextRole = member.getRole() == GuildRole.MEMBER ? GuildRole.OFFICER : GuildRole.MEMBER;
+                } else if (canPromote && click.getClick().isLeftClick()) {
+                    GuildRole nextRole = member.getRole() == GuildRole.MEMBER ? GuildRole.OFFICER : GuildRole.LEADER;
                     OperationResult<GuildMember> res = guildManager.setMemberRole(player.getUniqueId(), member.getUuid(), nextRole);
+                    visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                    openMembersMenu(player, guild);
+                } else if (canDemote && click.getClick().isRightClick()) {
+                    GuildRole prevRole = member.getRole() == GuildRole.LEADER ? GuildRole.OFFICER : GuildRole.MEMBER;
+                    OperationResult<GuildMember> res = guildManager.setMemberRole(player.getUniqueId(), member.getUuid(), prevRole);
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
                     openMembersMenu(player, guild);
                 }
@@ -664,6 +717,7 @@ public final class JavaGui implements Listener {
         Inventory inv = Bukkit.createInventory(holder, 54, visualManager.colorize("&6&lGuildas do Servidor"));
         holder.setInventory(inv);
 
+        boolean hasGuild = guildManager.getGuildOf(player.getUniqueId()).isPresent();
         List<Guild> guilds = guildManager.getAllGuilds();
         int slot = 0;
         for (Guild g : guilds) {
@@ -672,17 +726,34 @@ public final class JavaGui implements Listener {
             }
             String leaderName = g.getLeader().map(GuildMember::getLastKnownName).orElse("Nenhum");
             String itemName = g.getColor().getLegacyCode() + "[" + g.getTag() + "] &f" + g.getName();
-            List<String> lore = List.of(
-                    "&7Líder: &f" + leaderName,
-                    "&7Membros: &f" + g.getMemberCount(),
-                    "",
-                    "&eClique para ver detalhes"
-            );
+            List<String> lore = new java.util.ArrayList<>();
+            lore.add("&7Tipo: " + g.getType().getFormattedName());
+            lore.add("&7Status: " + (g.isOfficial() ? "&aOficial" : "&eEm Formação"));
+            lore.add("&7Entrada: " + (g.isOpen() ? "&aAberta" : "&cFechada"));
+            lore.add("&7Líder: &f" + leaderName);
+            lore.add("&7Membros: &f" + g.getMemberCount());
+            if (guildManager.isInWar(g.getId())) {
+                lore.add("&4&lEm Guerra: &c" + guildManager.getWarCount(g.getId()) + " ativa(s)");
+            }
+            lore.add("");
+            lore.add("&eClique esquerdo: &7Ver detalhes");
+            if (!hasGuild && g.isOpen()) {
+                lore.add("&aClique direito: &fEntrar na guilda");
+            }
             ItemStack item = g.hasBanner()
                     ? BannerSerializer.deserialize(g.getBannerData(), visualManager.colorize(itemName),
                             lore.stream().map(visualManager::colorize).toList())
                     : createItem(g.getColor().getIcon(), itemName, lore);
             setButton(holder, inv, slot++, item, click -> {
+                if (!hasGuild && g.isOpen() && click.getClick().isRightClick()) {
+                    player.closeInventory();
+                    OperationResult<Guild> res = guildManager.joinOpenGuild(player.getUniqueId(), player.getName(), g.getId());
+                    visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                    if (res.success()) {
+                        visualManager.notifyGuild(res.value(), "&f" + player.getName() + " &aentrou na guilda!", player.getUniqueId());
+                    }
+                    return;
+                }
                 player.closeInventory();
                 platformUI.showGuildInfo(player, g);
             });
@@ -720,25 +791,49 @@ public final class JavaGui implements Listener {
             }
             GuildRelationType rel = guildManager.getRelation(guild.getId(), other.getId());
             boolean hasRequest = pendingFrom.contains(other.getId());
+            boolean ownPeaceReq = guildManager.hasPeaceRequested(guild.getId(), other.getId());
+            boolean otherPeaceReq = guildManager.hasPeaceRequested(other.getId(), guild.getId());
 
             List<String> lore = new java.util.ArrayList<>();
             lore.add("&7Relação: " + rel.getLegacyCode() + rel.getDisplayName());
             if (hasRequest) {
                 lore.add("&e★ Esta guilda pediu aliança!");
             }
+            if (rel == GuildRelationType.WAR) {
+                if (ownPeaceReq) {
+                    lore.add("&ePedido de paz enviado (aguardando)");
+                }
+                if (otherPeaceReq) {
+                    lore.add("&a★ Esta guilda pediu paz!");
+                }
+            }
             lore.add("&7Membros: &f" + other.getMemberCount());
             if (canEdit) {
                 lore.add("");
-                if (rel != GuildRelationType.ALLY) {
-                    lore.add(hasRequest
-                            ? "&aClique esquerdo: &7Aceitar aliança"
-                            : "&aClique esquerdo: &7Pedir aliança");
-                }
-                if (rel != GuildRelationType.RIVAL) {
-                    lore.add("&cClique direito: &7Marcar como rival");
-                }
-                if (rel != GuildRelationType.NEUTRAL) {
-                    lore.add("&7Shift + Direito: &7Tornar neutra");
+                if (rel == GuildRelationType.WAR) {
+                    if (actorRole == GuildRole.LEADER) {
+                        if (!ownPeaceReq) {
+                            lore.add(otherPeaceReq
+                                    ? "&aClique esquerdo: &7Aceitar acordo de paz"
+                                    : "&aClique esquerdo: &7Solicitar acordo de paz");
+                        } else {
+                            lore.add("&eClique direito: &7Cancelar pedido de paz");
+                        }
+                    } else {
+                        lore.add("&7Apenas Líderes podem negociar paz");
+                    }
+                } else {
+                    if (rel != GuildRelationType.ALLY) {
+                        lore.add(hasRequest
+                                ? "&aClique esquerdo: &7Aceitar aliança"
+                                : "&aClique esquerdo: &7Pedir aliança");
+                    }
+                    if (rel != GuildRelationType.RIVAL) {
+                        lore.add("&cClique direito: &7Marcar como rival");
+                    }
+                    if (rel != GuildRelationType.NEUTRAL) {
+                        lore.add("&7Shift + Direito: &7Tornar neutra");
+                    }
                 }
             }
 
@@ -752,19 +847,34 @@ public final class JavaGui implements Listener {
                 if (!canEdit) {
                     return;
                 }
+                if (rel == GuildRelationType.WAR) {
+                    if (actorRole != GuildRole.LEADER) {
+                        visualManager.send(player, "&cApenas o Líder pode negociar paz.");
+                        return;
+                    }
+                    if (ownPeaceReq && click.getClick().isRightClick()) {
+                        OperationResult<Void> res = guildManager.cancelPeaceRequest(player.getUniqueId(), other.getId());
+                        visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+                    } else if (!ownPeaceReq && click.getClick().isLeftClick()) {
+                        OperationResult<GuildRelationType> res = guildManager.requestOrAcceptPeace(player.getUniqueId(), other.getId());
+                        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                    }
+                    openDiplomacyMenu(player, guild);
+                    return;
+                }
                 if (click.getClick() == ClickType.SHIFT_RIGHT) {
                     OperationResult<GuildRelationType> res = guildManager.setNeutral(player.getUniqueId(), other.getId());
                     visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
                 } else if (click.getClick().isRightClick()) {
                     OperationResult<GuildRelationType> res = guildManager.setRival(player.getUniqueId(), other.getId());
                     visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                    if (res.success()) {
+                    if (res.success() && res.value() != null) {
                         visualManager.notifyGuild(other, "&cA guilda &f" + guild.getName() + " &cmarcou vocês como rivais.", null);
                     }
                 } else if (click.getClick().isLeftClick()) {
                     OperationResult<GuildRelationType> res = guildManager.requestOrAcceptAlly(player.getUniqueId(), other.getId());
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                    if (res.success()) {
+                    if (res.success() && res.value() != null) {
                         if (res.value() == GuildRelationType.ALLY) {
                             visualManager.notifyGuild(other, "&aAgora vocês são aliados da guilda &f" + guild.getName() + "&a!", null);
                         } else {
@@ -778,6 +888,65 @@ public final class JavaGui implements Listener {
 
         if (others.isEmpty()) {
             inv.setItem(22, createItem(Material.BARRIER, "&7Nenhuma outra guilda no servidor", List.of()));
+        }
+
+        setButton(holder, inv, 49, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openMainMenu(player));
+        player.openInventory(inv);
+    }
+
+    public void openVotesMenu(Player player, Guild guild) {
+        MenuHolder holder = new MenuHolder();
+        Inventory inv = Bukkit.createInventory(holder, 54, visualManager.colorize("&e&lVotações - " + guild.getTag()));
+        holder.setInventory(inv);
+
+        List<GuildVote> votes = guildManager.getActiveVotes(guild.getId());
+        long now = System.currentTimeMillis();
+        int slot = 0;
+        for (GuildVote vote : votes) {
+            if (slot >= 45) {
+                break;
+            }
+            boolean eligible = vote.isEligible(player.getUniqueId());
+            Boolean ownBallot = vote.getBallot(player.getUniqueId());
+            long minsLeft = Math.max(1L, (vote.getExpiresAt() - now + 59_999L) / 60_000L);
+
+            List<String> lore = new java.util.ArrayList<>();
+            lore.add("&7Proposta: &f" + vote.getDescription());
+            lore.add("&7Autor: &f" + vote.getInitiatorName());
+            lore.add("&7Cargo votante: &f" + vote.getVoterRole().getDisplayName());
+            lore.add("&aSIM: &f" + vote.getYesCount() + " &8| &cNÃO: &f" + vote.getNoCount() + " &8| &7Total: &f" + vote.getTotalEligible());
+            lore.add("&7Expira em: &f~" + minsLeft + " min");
+            if (ownBallot != null) {
+                lore.add("&7Seu voto: " + (Boolean.TRUE.equals(ownBallot) ? "&aSIM" : "&cNÃO"));
+            }
+            if (eligible) {
+                lore.add("");
+                lore.add("&aClique esquerdo: &7Votar SIM");
+                lore.add("&cClique direito: &7Votar NÃO");
+            } else {
+                lore.add("");
+                lore.add("&7Você não participa desta votação");
+            }
+
+            setButton(holder, inv, slot++,
+                    createItem(eligible ? Material.WRITABLE_BOOK : Material.PAPER,
+                            "&e&lVotação #" + vote.getId() + " &7(" + vote.getAction().getDisplayName() + ")",
+                            lore),
+                    click -> {
+                        if (!eligible) {
+                            return;
+                        }
+                        if (click.getClick().isLeftClick() || click.getClick().isRightClick()) {
+                            boolean approve = click.getClick().isLeftClick();
+                            OperationResult<GuildVote> res = guildManager.castVote(player.getUniqueId(), vote.getId(), approve);
+                            visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                            openVotesMenu(player, guild);
+                        }
+                    });
+        }
+
+        if (votes.isEmpty()) {
+            inv.setItem(22, createItem(Material.BARRIER, "&7Nenhuma votação aberta", List.of()));
         }
 
         setButton(holder, inv, 49, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openMainMenu(player));

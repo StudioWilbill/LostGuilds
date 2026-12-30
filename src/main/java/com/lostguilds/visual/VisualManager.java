@@ -2,8 +2,10 @@ package com.lostguilds.visual;
 
 import com.lostguilds.LostGuildsPlugin;
 import com.lostguilds.model.Guild;
+import com.lostguilds.model.GuildFunction;
 import com.lostguilds.model.GuildMember;
 import com.lostguilds.model.GuildRole;
+import com.lostguilds.model.GuildType;
 import com.lostguilds.service.GuildManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -59,11 +61,18 @@ public final class VisualManager {
     }
 
     public String formatPrefixString(String configPath, Guild guild) {
-        String template = plugin.getConfig().getString(configPath, "&8[{color}{tag}&8] ");
+        String defaultFormat = "display.chat.prefix-format".equals(configPath)
+                ? "&8[{color}{tag}&8] &7({type_tag}) "
+                : "&8[{color}{tag}&8] ";
+        String template = plugin.getConfig().getString(configPath, defaultFormat);
+        GuildType type = guild.getType();
         return template
                 .replace("{color}", guild.getColor().getLegacyCode())
                 .replace("{tag}", guild.getTag())
-                .replace("{name}", guild.getName());
+                .replace("{name}", guild.getName())
+                .replace("{type}", type.getDisplayName())
+                .replace("{type_tag}", type.getTag())
+                .replace("{type_color}", type.getColorCode());
     }
 
     public Component formatChatPrefix(Guild guild) {
@@ -79,19 +88,26 @@ public final class VisualManager {
     }
 
     public void sendGuildChat(Guild guild, Player sender, String plainMessage) {
-        GuildRole role = guild.getMember(sender.getUniqueId())
-                .map(GuildMember::getRole)
-                .orElse(GuildRole.MEMBER);
+        Optional<GuildMember> memberOpt = guild.getMember(sender.getUniqueId());
+        GuildRole role = memberOpt.map(GuildMember::getRole).orElse(GuildRole.MEMBER);
+        GuildFunction function = memberOpt.map(GuildMember::getFunctionRole).orElse(GuildFunction.NONE);
 
         String format = plugin.getConfig().getString(
                 "display.guild-chat.format",
-                "&8[&6Guilda&8] {role_color}{role_prefix}&f{player}&7: &f{message}"
+                "&8[{role_color}{role}&8] {function_part}&f{player}&7: &f{message}"
         );
+
+        String functionPart = function.isAssigned()
+                ? "&8(" + function.getColorCode() + function.getDisplayName() + "&8) "
+                : "";
 
         String rendered = format
                 .replace("{role_color}", role.getColorCode())
                 .replace("{role_prefix}", role.getChatPrefix())
                 .replace("{role}", role.getDisplayName())
+                .replace("{function_part}", functionPart)
+                .replace("{function}", function.isAssigned() ? function.getDisplayName() : "")
+                .replace("{function_color}", function.getColorCode())
                 .replace("{tag}", guild.getTag())
                 .replace("{color}", guild.getColor().getLegacyCode())
                 .replace("{player}", sender.getName())

@@ -7,7 +7,12 @@ O plugin exibe a tag colorida da guilda no chat, acima da cabeça do jogador e n
 
 ## O que tem no plugin
 
-- Criação e gerenciamento de guildas com nome, tag (2 a 5 caracteres), 12 opções de cor e hierarquia rígida de 3 cargos (Líder, Oficial e Membro).
+- Criação e gerenciamento de guildas com nome, tag (2 a 5 caracteres), 12 opções de cor e hierarquia de 3 cargos (Líder, Oficial e Membro), com suporte a múltiplos Líderes ou 0 Líderes.
+- **Sistema Genérico de Guildas (SGG - Fase 1 & 2):**
+  - Classificação passiva automática da estrutura de poder (`Em Formação [FOR]`, `Autocracia [AUT]`, `Militarismo [MIL]`, `Oligarquia [OLI]`, `República [REP]`, `Comuna [COM]` e `Anarquia [ANA]`).
+  - **Votação da Maioria (`/g votacoes` / `/g votar`):** quando um cargo de decisão possui 2+ membros, ações administrativas abrem votação por maioria estrita com persistência em SQLite.
+  - **Status Automático "Em Guerra" (`/g paz`):** matar um Líder ou Oficial de outra guilda coloca ambas em guerra automática até que ambos os lados assinem a paz.
+- **Guilda Aberta (`/g aberta` / `/g entrar <tag>`):** permite entrada livre sem convite; guildas em `Anarquia` ficam abertas automaticamente.
 - **1 Cargo de Hierarquia + 1 Cargo de Função:** cada membro pode ter uma função opcional (`Construtor`, `Sentinela`, `Fazendeiro`, `Caçador`, `Minerador`, `Alquimista`, `Ferreiro`) com benefícios ativos apenas dentro da Safe Area da própria base e troca mediante aprovação do Líder.
 - Bandeira da guilda: o líder segura qualquer bandeira feita no tear e salva ela como bandeira oficial da guilda.
 - Baú da guilda (`/g chest`): inventário compartilhado de 27 slots salvo em SQLite, com travas contra duplicação.
@@ -38,11 +43,14 @@ Se você preferir formatar o chat ou o TAB com outro plugin (EssentialsChat, LPC
 | `/g criar <TAG> <Nome>` | Cria uma nova guilda |
 | `/g convidar <jogador>` | Convida um jogador online |
 | `/g aceitar [tag]` / `/g recusar [tag]` | Aceita ou recusa um convite |
+| `/g entrar <tag\|nome>` / `/g aberta` | Entra em uma guilda aberta ou alterna entrada livre (Líder) |
 | `/g tag <nova>` / `/g cor <cor>` / `/g renomear <nome>` | Altera o visual da guilda (Líder) |
 | `/g bandeira [definir\|pegar\|remover]` | Define a bandeira na mão, pega uma cópia ou remove |
 | `/g chest` (ou `/g bau`) | Abre o baú compartilhado da guilda (27 slots) |
 | `/g sethome` / `/g home` / `/g delhome` | Marca, exibe ou remove as coordenadas da base da guilda (sem teleporte) |
 | `/g aliada <tag>` / `/g rival <tag>` / `/g neutra <tag>` | Gerencia guildas aliadas e rivais |
+| `/g paz <tag\|nome>` / `/g cancelarpaz <tag\|nome>` | Solicita, aceita ou cancela acordo de paz em guerra |
+| `/g votacoes` / `/g votar <id> <sim\|nao>` | Lista ou registra voto em decisões da maioria |
 | `/g diplomacia` | Abre o menu de diplomacia |
 | `/g promover` / `/g rebaixar` / `/g expulsar <membro>` | Gerencia cargos e membros |
 | `/g transferir <membro>` | Passa a liderança para outro membro |
@@ -67,6 +75,11 @@ Se você preferir formatar o chat ou o TAB com outro plugin (EssentialsChat, LPC
 - `%lostguilds_rivals%` (quantidade de guildas rivais)
 - `%lostguilds_home%` (coordenadas da base da guilda, se marcada)
 - `%lostguilds_has_guild%` (`true` ou `false`)
+- `%lostguilds_type%` (nome do tipo de guilda, ex: `Comuna`)
+- `%lostguilds_type_tag%` (sigla do tipo de guilda, ex: `COM`)
+- `%lostguilds_official%` (`true` ou `false` se a guilda já é oficial com 3+ membros)
+- `%lostguilds_wars%` (quantidade de guerras ativas)
+- `%lostguilds_in_war%` (`true` ou `false` se a guilda está em guerra)
 
 ## Permissões
 

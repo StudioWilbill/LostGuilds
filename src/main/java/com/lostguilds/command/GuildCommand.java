@@ -9,6 +9,7 @@ import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildMember;
 import com.lostguilds.model.GuildRelationType;
 import com.lostguilds.model.GuildRole;
+import com.lostguilds.model.GuildVote;
 import com.lostguilds.service.GuildManager;
 import com.lostguilds.service.OperationResult;
 import com.lostguilds.ui.PlatformUI;
@@ -30,10 +31,11 @@ import java.util.UUID;
 
 public final class GuildCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBCOMMANDS = List.of(
-            "criar", "convidar", "aceitar", "recusar", "sair", "expulsar",
+            "criar", "convidar", "aceitar", "recusar", "entrar", "aberta", "sair", "expulsar",
             "promover", "rebaixar", "transferir", "funcao", "tag", "cor", "renomear",
             "bandeira", "chest", "bau", "sethome", "home", "delhome",
-            "aliada", "rival", "neutra", "diplomacia",
+            "aliada", "rival", "neutra", "paz", "cancelarpaz", "diplomacia",
+            "votacoes", "votos", "votar",
             "info", "listar", "desfazer", "chat", "ajuda", "reload"
     );
 
@@ -83,10 +85,12 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
             case "convidar", "invite" -> handleInvite(player, args);
             case "aceitar", "accept" -> handleAccept(player, args);
             case "recusar", "decline" -> handleDecline(player, args);
+            case "entrar", "join" -> handleJoin(player, args);
+            case "aberta", "aberto", "open", "abrir", "fechar" -> handleOpen(player, args);
             case "sair", "leave" -> handleLeave(player);
             case "expulsar", "kick" -> handleKick(player, args);
-            case "promover", "promote" -> handleRoleChange(player, args, GuildRole.OFFICER);
-            case "rebaixar", "demote" -> handleRoleChange(player, args, GuildRole.MEMBER);
+            case "promover", "promote" -> handlePromote(player, args);
+            case "rebaixar", "demote" -> handleDemote(player, args);
             case "transferir", "transfer" -> handleTransfer(player, args);
             case "funcao", "função", "funcoes", "funções", "function", "functions" -> handleFunction(player, args);
             case "tag" -> handleTag(player, args);
@@ -100,7 +104,11 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
             case "aliada", "aliado", "ally" -> handleRelation(player, args, GuildRelationType.ALLY);
             case "rival", "inimiga" -> handleRelation(player, args, GuildRelationType.RIVAL);
             case "neutra", "neutro", "neutral" -> handleRelation(player, args, GuildRelationType.NEUTRAL);
+            case "paz", "peace" -> handlePeace(player, args);
+            case "cancelarpaz", "cancelpeace" -> handleCancelPeace(player, args);
             case "diplomacia", "diplomacy", "relacoes" -> platformUI.openDiplomacy(player);
+            case "votacoes", "votações", "votos", "votes" -> platformUI.openVotes(player);
+            case "votar", "vote" -> handleVote(player, args);
             case "info" -> handleInfo(player, args);
             case "listar", "list" -> platformUI.openGuildList(player);
             case "desfazer", "disband" -> handleDisband(player);
@@ -150,7 +158,9 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
                 player.getUniqueId(), player.getName(), target.getUniqueId(), target.getName());
         if (res.success()) {
             visualManager.send(player, "&a" + res.message());
-            platformUI.notifyInviteReceived(target, res.value());
+            if (res.value() != null) {
+                platformUI.notifyInviteReceived(target, res.value());
+            }
         } else {
             visualManager.send(player, "&c" + res.message());
         }
@@ -181,6 +191,44 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
     }
 
+    private void handleJoin(Player player, String[] args) {
+        if (args.length < 2) {
+            visualManager.send(player, "&eUso: &f/guild entrar <tag|nome>");
+            return;
+        }
+        String query = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
+        Optional<Guild> guildOpt = guildManager.findGuildByNameOrTag(query);
+        if (guildOpt.isEmpty()) {
+            visualManager.send(player, "&cGuilda &f" + query + " &cnão encontrada.");
+            return;
+        }
+        OperationResult<Guild> res = guildManager.joinOpenGuild(player.getUniqueId(), player.getName(), guildOpt.get().getId());
+        if (res.success()) {
+            visualManager.send(player, "&a" + res.message());
+            visualManager.notifyGuild(res.value(), "&f" + player.getName() + " &aentrou na guilda!", player.getUniqueId());
+        } else {
+            visualManager.send(player, "&c" + res.message());
+        }
+    }
+
+    private void handleOpen(Player player, String[] args) {
+        OperationResult<Guild> res;
+        if (args.length >= 2) {
+            String arg = args[1].toLowerCase(Locale.ROOT);
+            if (arg.equals("sim") || arg.equals("on") || arg.equals("abrir") || arg.equals("true") || arg.equals("aberta")) {
+                res = guildManager.setGuildOpen(player.getUniqueId(), true);
+            } else if (arg.equals("nao") || arg.equals("não") || arg.equals("off") || arg.equals("fechar") || arg.equals("false") || arg.equals("fechada")) {
+                res = guildManager.setGuildOpen(player.getUniqueId(), false);
+            } else {
+                visualManager.send(player, "&eUso: &f/guild aberta [abrir|fechar]");
+                return;
+            }
+        } else {
+            res = guildManager.toggleGuildOpen(player.getUniqueId());
+        }
+        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+    }
+
     private void handleLeave(Player player) {
         Optional<Guild> before = guildManager.getGuildOf(player.getUniqueId());
         OperationResult<Guild> res = guildManager.leaveGuild(player.getUniqueId());
@@ -194,7 +242,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         Optional<Guild> before = guildManager.getGuildOf(player.getUniqueId());
         OperationResult<Guild> res = guildManager.disbandGuild(player.getUniqueId());
         visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-        if (res.success() && before.isPresent()) {
+        if (res.success() && before.isPresent() && guildManager.getGuildById(before.get().getId()).isEmpty()) {
             visualManager.notifyGuild(before.get(),
                     "&cA guilda &f" + before.get().getName() + " &cfoi desfeita pelo líder.",
                     player.getUniqueId());
@@ -219,7 +267,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         }
         OperationResult<GuildMember> res = guildManager.kickMember(player.getUniqueId(), target.get().getUuid());
         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-        if (res.success()) {
+        if (res.success() && res.value() != null) {
             Player kicked = Bukkit.getPlayer(target.get().getUuid());
             if (kicked != null) {
                 visualManager.send(kicked, "&cVocê foi expulso da guilda &f" + guild.getName() + "&c.");
@@ -227,9 +275,9 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    private void handleRoleChange(Player player, String[] args, GuildRole role) {
+    private void handlePromote(Player player, String[] args) {
         if (args.length < 2) {
-            visualManager.send(player, "&eUso: &f/guild " + args[0].toLowerCase(Locale.ROOT) + " <membro>");
+            visualManager.send(player, "&eUso: &f/guild promover <membro>");
             return;
         }
         Optional<Guild> guildOpt = guildManager.getGuildOf(player.getUniqueId());
@@ -242,7 +290,44 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
             visualManager.send(player, "&cMembro &f" + args[1] + " &cnão encontrado na guilda.");
             return;
         }
-        OperationResult<GuildMember> res = guildManager.setMemberRole(player.getUniqueId(), target.get().getUuid(), role);
+        GuildRole currentRole = target.get().getRole();
+        GuildRole nextRole = switch (currentRole) {
+            case MEMBER -> GuildRole.OFFICER;
+            case OFFICER, LEADER -> GuildRole.LEADER;
+        };
+        if (currentRole == GuildRole.LEADER) {
+            visualManager.send(player, "&c" + target.get().getLastKnownName() + " já está no cargo máximo (Líder).");
+            return;
+        }
+        OperationResult<GuildMember> res = guildManager.setMemberRole(player.getUniqueId(), target.get().getUuid(), nextRole);
+        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+    }
+
+    private void handleDemote(Player player, String[] args) {
+        if (args.length < 2) {
+            visualManager.send(player, "&eUso: &f/guild rebaixar <membro>");
+            return;
+        }
+        Optional<Guild> guildOpt = guildManager.getGuildOf(player.getUniqueId());
+        if (guildOpt.isEmpty()) {
+            visualManager.send(player, "&cVocê não está em nenhuma guilda.");
+            return;
+        }
+        Optional<GuildMember> target = findMemberByName(guildOpt.get(), args[1]);
+        if (target.isEmpty()) {
+            visualManager.send(player, "&cMembro &f" + args[1] + " &cnão encontrado na guilda.");
+            return;
+        }
+        GuildRole currentRole = target.get().getRole();
+        GuildRole nextRole = switch (currentRole) {
+            case LEADER -> GuildRole.OFFICER;
+            case OFFICER, MEMBER -> GuildRole.MEMBER;
+        };
+        if (currentRole == GuildRole.MEMBER) {
+            visualManager.send(player, "&c" + target.get().getLastKnownName() + " já está no cargo mínimo (Membro).");
+            return;
+        }
+        OperationResult<GuildMember> res = guildManager.setMemberRole(player.getUniqueId(), target.get().getUuid(), nextRole);
         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
     }
 
@@ -264,7 +349,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         }
         OperationResult<GuildMember> res = guildManager.transferLeadership(player.getUniqueId(), target.get().getUuid());
         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-        if (res.success()) {
+        if (res.success() && res.value() != null) {
             visualManager.notifyGuild(guild,
                     "&6" + target.get().getLastKnownName() + " &eagora é o novo Líder da guilda!",
                     player.getUniqueId());
@@ -346,7 +431,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
             case ALLY -> {
                 OperationResult<GuildRelationType> res = guildManager.requestOrAcceptAlly(player.getUniqueId(), target.getId());
                 visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                if (res.success()) {
+                if (res.success() && res.value() != null) {
                     if (res.value() == GuildRelationType.ALLY) {
                         visualManager.notifyGuild(target, "&aAgora vocês são aliados da guilda &f" + own.getName() + "&a!", null);
                     } else {
@@ -357,7 +442,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
             case RIVAL -> {
                 OperationResult<GuildRelationType> res = guildManager.setRival(player.getUniqueId(), target.getId());
                 visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                if (res.success()) {
+                if (res.success() && res.value() != null) {
                     visualManager.notifyGuild(target, "&cA guilda &f" + own.getName() + " &cmarcou vocês como rivais.", null);
                 }
             }
@@ -365,7 +450,64 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
                 OperationResult<GuildRelationType> res = guildManager.setNeutral(player.getUniqueId(), target.getId());
                 visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
             }
+            case WAR -> {}
         }
+    }
+
+    private void handlePeace(Player player, String[] args) {
+        if (args.length < 2) {
+            visualManager.send(player, "&eUso: &f/guild paz <tag|nome>");
+            return;
+        }
+        String query = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
+        Optional<Guild> targetOpt = guildManager.findGuildByNameOrTag(query);
+        if (targetOpt.isEmpty()) {
+            visualManager.send(player, "&cGuilda &f" + query + " &cnão encontrada.");
+            return;
+        }
+        OperationResult<GuildRelationType> res = guildManager.requestOrAcceptPeace(player.getUniqueId(), targetOpt.get().getId());
+        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+    }
+
+    private void handleCancelPeace(Player player, String[] args) {
+        if (args.length < 2) {
+            visualManager.send(player, "&eUso: &f/guild cancelarpaz <tag|nome>");
+            return;
+        }
+        String query = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
+        Optional<Guild> targetOpt = guildManager.findGuildByNameOrTag(query);
+        if (targetOpt.isEmpty()) {
+            visualManager.send(player, "&cGuilda &f" + query + " &cnão encontrada.");
+            return;
+        }
+        OperationResult<Void> res = guildManager.cancelPeaceRequest(player.getUniqueId(), targetOpt.get().getId());
+        visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+    }
+
+    private void handleVote(Player player, String[] args) {
+        if (args.length < 3) {
+            visualManager.send(player, "&eUso: &f/guild votar <id> <sim|nao>");
+            return;
+        }
+        int voteId;
+        try {
+            voteId = Integer.parseInt(args[1]);
+        } catch (NumberFormatException ex) {
+            visualManager.send(player, "&cID de votação inválido: &f" + args[1]);
+            return;
+        }
+        String choice = args[2].toLowerCase(Locale.ROOT);
+        boolean approve;
+        if (choice.equals("sim") || choice.equals("s") || choice.equals("yes") || choice.equals("aprovar")) {
+            approve = true;
+        } else if (choice.equals("nao") || choice.equals("não") || choice.equals("n") || choice.equals("no") || choice.equals("recusar")) {
+            approve = false;
+        } else {
+            visualManager.send(player, "&eEscolha inválida. Use &fsim &eou &fnao&e.");
+            return;
+        }
+        OperationResult<GuildVote> res = guildManager.castVote(player.getUniqueId(), voteId, approve);
+        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
     }
 
     private void handleInfo(Player player, String[] args) {
@@ -406,13 +548,14 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         visualManager.sendRaw(player, "  &e/guild &7- Abre o menu visual (PC e Celular)");
         visualManager.sendRaw(player, "  &e/guild criar <TAG> <Nome> &7- Cria uma guilda");
         visualManager.sendRaw(player, "  &e/guild convidar <jogador> &7- Convida alguém");
-        visualManager.sendRaw(player, "  &e/guild aceitar [tag] &7- Aceita um convite");
-        visualManager.sendRaw(player, "  &e/guild recusar [tag] &7- Recusa um convite");
+        visualManager.sendRaw(player, "  &e/guild aceitar [tag] &7| &e/guild entrar <tag> &7- Entra em guilda");
+        visualManager.sendRaw(player, "  &e/guild recusar [tag] &7| &e/guild aberta &7- Abre/fecha entrada livre");
         visualManager.sendRaw(player, "  &e/guild tag <nova> &7| &e/guild cor <cor> &7| &e/guild renomear <nome>");
         visualManager.sendRaw(player, "  &e/guild bandeira [definir|pegar|remover] &7- Define a bandeira na mão");
         visualManager.sendRaw(player, "  &e/guild chest &7(ou &e/guild bau&7) - Abre o baú compartilhado da guilda");
         visualManager.sendRaw(player, "  &e/guild sethome &7| &e/guild home &7| &e/guild delhome &7- Coordenadas da base (sem TP)");
-        visualManager.sendRaw(player, "  &e/guild aliada/rival/neutra <tag> &7| &e/guild diplomacia");
+        visualManager.sendRaw(player, "  &e/guild aliada/rival/neutra/paz <tag> &7| &e/guild diplomacia");
+        visualManager.sendRaw(player, "  &e/guild votacoes &7| &e/guild votar <id> <sim|nao> &7- Votações da guilda");
         visualManager.sendRaw(player, "  &e/guild promover/rebaixar/expulsar <membro>");
         visualManager.sendRaw(player, "  &e/guild funcao [pedir|definir|aprovar|recusar] &7- Funções da guilda");
         visualManager.sendRaw(player, "  &e/guild transferir <membro> &7- Passa a liderança");
@@ -450,7 +593,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
                         .map(Player::getName)
                         .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(current))
                         .toList();
-                case "expulsar", "kick", "promover", "promote", "rebaixar", "demote", "transferir", "transfer" ->
+                case "expulsar", "kick", "promover", "promote", "transferir", "transfer" ->
                         guildManager.getGuildOf(player.getUniqueId())
                                 .map(g -> g.getMembers().stream()
                                         .filter(m -> !m.getUuid().equals(player.getUniqueId()))
@@ -458,14 +601,35 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
                                         .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(current))
                                         .toList())
                                 .orElse(List.of());
+                case "rebaixar", "demote" ->
+                        guildManager.getGuildOf(player.getUniqueId())
+                                .map(g -> g.getMembers().stream()
+                                        .map(GuildMember::getLastKnownName)
+                                        .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(current))
+                                        .toList())
+                                .orElse(List.of());
+                case "entrar", "join" -> guildManager.getAllGuilds().stream()
+                        .filter(Guild::isOpen)
+                        .map(Guild::getTag)
+                        .filter(t -> t.toLowerCase(Locale.ROOT).startsWith(current))
+                        .toList();
+                case "aberta", "aberto", "open", "abrir", "fechar" -> List.of("abrir", "fechar").stream()
+                        .filter(s -> s.startsWith(current))
+                        .toList();
                 case "cor", "color" -> Arrays.stream(GuildColor.values())
                         .map(c -> c.name().toLowerCase(Locale.ROOT))
                         .filter(c -> c.startsWith(current))
                         .toList();
-                case "info", "aliada", "aliado", "ally", "rival", "inimiga", "neutra", "neutro", "neutral" -> guildManager.getAllGuilds().stream()
+                case "info", "aliada", "aliado", "ally", "rival", "inimiga", "neutra", "neutro", "neutral", "paz", "peace", "cancelarpaz", "cancelpeace" -> guildManager.getAllGuilds().stream()
                         .map(Guild::getTag)
                         .filter(t -> t.toLowerCase(Locale.ROOT).startsWith(current))
                         .toList();
+                case "votar", "vote" -> guildManager.getGuildOf(player.getUniqueId())
+                        .map(g -> guildManager.getActiveVotes(g.getId()).stream()
+                                .map(v -> String.valueOf(v.getId()))
+                                .filter(id -> id.startsWith(current))
+                                .toList())
+                        .orElse(List.of());
                 case "aceitar", "accept", "recusar", "decline" -> guildManager.getPendingInvites(player.getUniqueId()).stream()
                         .map(GuildInvite::guildTag)
                         .filter(t -> t.toLowerCase(Locale.ROOT).startsWith(current))
@@ -485,6 +649,11 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
                 }
                 default -> List.of();
             };
+        }
+        if (args.length == 3 && (sub.equals("votar") || sub.equals("vote"))) {
+            return List.of("sim", "nao").stream()
+                    .filter(s -> s.startsWith(current))
+                    .toList();
         }
         if (args.length == 3 && (sub.equals("funcao") || sub.equals("função") || sub.equals("function"))) {
             String action = args[1].toLowerCase(Locale.ROOT);

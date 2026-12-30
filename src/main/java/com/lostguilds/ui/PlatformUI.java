@@ -135,6 +135,19 @@ public final class PlatformUI {
         }
     }
 
+    public void openVotes(Player player) {
+        var guildOpt = guildManager.getGuildOf(player.getUniqueId());
+        if (guildOpt.isEmpty()) {
+            visualManager.send(player, "&cVocê não está em nenhuma guilda.");
+            return;
+        }
+        if (isBedrockPlayer(player)) {
+            bedrockForms.openVotesForm(player, guildOpt.get());
+        } else {
+            javaGui.openVotesMenu(player, guildOpt.get());
+        }
+    }
+
     public void notifyFunctionRequestToLeader(Guild guild, GuildFunctionRequest request) {
         guild.getLeader().ifPresent(leader -> {
             Player online = Bukkit.getPlayer(leader.getUuid());
@@ -214,10 +227,20 @@ public final class PlatformUI {
             return;
         }
         String tag = "&8[" + guild.getColor().getLegacyCode() + guild.getTag() + "&8]";
-        String leaderName = guild.getLeader().map(m -> m.getLastKnownName()).orElse("Nenhum");
+        String leaders = guild.getMembersSorted().stream()
+                .filter(m -> m.getRole() == com.lostguilds.model.GuildRole.LEADER)
+                .map(GuildMember::getLastKnownName)
+                .collect(java.util.stream.Collectors.joining(", "));
+        if (leaders.isEmpty()) {
+            leaders = "Nenhum";
+        }
+        String statusText = guild.isOfficial() ? "&aOficial" : "&eEm Formação";
+        String openText = guild.isOpen() ? "&aAberta" : "&cFechada";
         visualManager.sendRaw(player, "&8&m----------------------------------------");
         visualManager.sendRaw(player, "  &6&l" + guild.getName() + " " + tag);
-        visualManager.sendRaw(player, "  &7Líder: &f" + leaderName);
+        visualManager.sendRaw(player, "  &7Tipo: " + guild.getType().getFormattedName() + " &8| " + statusText);
+        visualManager.sendRaw(player, "  &7Entrada: " + openText);
+        visualManager.sendRaw(player, "  &7Líderes: &f" + leaders);
         visualManager.sendRaw(player, "  &7Membros: &f" + guild.getMemberCount());
         if (guild.hasBanner()) {
             visualManager.sendRaw(player, "  &7Bandeira: &f" + BannerSerializer.describe(guild.getBannerData()));
@@ -233,6 +256,12 @@ public final class PlatformUI {
             String rivalTags = String.join("&7, ", rivals.stream()
                     .map(g -> "&c[" + g.getTag() + "] " + g.getName()).toList());
             visualManager.sendRaw(player, "  &7Rivais: " + rivalTags);
+        }
+        List<Guild> wars = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.WAR);
+        if (!wars.isEmpty()) {
+            String warTags = String.join("&7, ", wars.stream()
+                    .map(g -> "&4&l[" + g.getTag() + "] " + g.getName()).toList());
+            visualManager.sendRaw(player, "  &4&lEm Guerra: " + warTags);
         }
         StringBuilder membersLine = new StringBuilder("  &7Lista: ");
         boolean first = true;
@@ -269,7 +298,7 @@ public final class PlatformUI {
         String serialized = BannerSerializer.serialize(hand);
         OperationResult<Guild> res = guildManager.setBanner(player.getUniqueId(), serialized);
         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-        if (res.success()) {
+        if (res.success() && res.value() != null) {
             visualManager.notifyGuild(res.value(),
                     "&eO líder definiu uma nova bandeira para a guilda: &f" + BannerSerializer.describe(serialized) + "&e!",
                     player.getUniqueId());
@@ -322,7 +351,7 @@ public final class PlatformUI {
         );
         OperationResult<GuildHome> res = guildManager.setHome(player.getUniqueId(), home);
         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-        if (res.success()) {
+        if (res.success() && res.value() != null) {
             guildManager.getGuildOf(player.getUniqueId()).ifPresent(guild ->
                     visualManager.notifyGuild(guild,
                             "&eO líder marcou a base da guilda em &f" + home.formatCoordinates() + "&e.",

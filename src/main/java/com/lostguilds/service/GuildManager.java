@@ -10,11 +10,15 @@ import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildMember;
 import com.lostguilds.model.GuildRelationType;
 import com.lostguilds.model.GuildRole;
+import com.lostguilds.model.GuildType;
+import com.lostguilds.model.GuildVote;
+import com.lostguilds.model.GuildVoteAction;
 import com.lostguilds.storage.GuildStorage;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -42,11 +47,30 @@ public final class GuildManager {
     private final Map<UUID, Long> lastFunctionChangeAt = new ConcurrentHashMap<>();
     private final Map<String, Map<UUID, GuildHome>> homesByWorld = new ConcurrentHashMap<>();
     private final Set<UUID> guildChatToggled = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Set<UUID>> peaceRequests = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<Integer, GuildVote>> activeVotes = new ConcurrentHashMap<>();
+    private final Map<Integer, UUID> voteIdToGuild = new ConcurrentHashMap<>();
+
+    @FunctionalInterface
+    public interface GuildTypeChangeListener {
+        void onTypeChanged(Guild guild, GuildType previousType, GuildType newType);
+    }
+
+    @FunctionalInterface
+    public interface VoteEventListener {
+        void onVoteEvent(Guild guild, GuildVote vote, boolean approved, String reason);
+    }
 
     private Runnable onVisualUpdate = () -> {};
     private Consumer<UUID> onMemberRemoved = ignored -> {};
     private Consumer<UUID> onGuildDisbanded = ignored -> {};
     private Predicate<Guild> hasRemainingChestItems = ignored -> false;
+    private GuildTypeChangeListener onTypeChanged = (g, prev, next) -> {};
+    private Consumer<GuildVote> onVoteOpened = ignored -> {};
+    private VoteEventListener onVoteConcluded = (g, v, approved, reason) -> {};
+    private BiConsumer<Guild, Guild> onWarDeclared = (a, b) -> {};
+    private BiConsumer<Guild, Guild> onPeaceSigned = (a, b) -> {};
+    private BiConsumer<Guild, Guild> onPeaceRequested = (requester, target) -> {};
 
     public GuildManager(GuildStorage storage, GuildSettings settings) {
         this.storage = storage;
@@ -69,6 +93,30 @@ public final class GuildManager {
         this.hasRemainingChestItems = hasRemainingChestItems != null ? hasRemainingChestItems : ignored -> false;
     }
 
+    public void setOnTypeChanged(GuildTypeChangeListener onTypeChanged) {
+        this.onTypeChanged = onTypeChanged != null ? onTypeChanged : (g, prev, next) -> {};
+    }
+
+    public void setOnVoteOpened(Consumer<GuildVote> onVoteOpened) {
+        this.onVoteOpened = onVoteOpened != null ? onVoteOpened : ignored -> {};
+    }
+
+    public void setOnVoteConcluded(VoteEventListener onVoteConcluded) {
+        this.onVoteConcluded = onVoteConcluded != null ? onVoteConcluded : (g, v, approved, reason) -> {};
+    }
+
+    public void setOnWarDeclared(BiConsumer<Guild, Guild> onWarDeclared) {
+        this.onWarDeclared = onWarDeclared != null ? onWarDeclared : (a, b) -> {};
+    }
+
+    public void setOnPeaceSigned(BiConsumer<Guild, Guild> onPeaceSigned) {
+        this.onPeaceSigned = onPeaceSigned != null ? onPeaceSigned : (a, b) -> {};
+    }
+
+    public void setOnPeaceRequested(BiConsumer<Guild, Guild> onPeaceRequested) {
+        this.onPeaceRequested = onPeaceRequested != null ? onPeaceRequested : (requester, target) -> {};
+    }
+
     public void updateSettings(GuildSettings settings) {
         this.settings = settings;
     }
@@ -84,7 +132,15 @@ public final class GuildManager {
         pendingAllyRequests.clear();
         pendingFunctionRequests.clear();
         homesByWorld.clear();
+        peaceRequests.clear();
+        activeVotes.clear();
+        voteIdToGuild.clear();
         for (Guild guild : storage.loadAll()) {
+            guild.recalculateType();
+            if (guild.getType() == GuildType.ANARQUIA && !guild.isOpen()) {
+                guild.setOpen(true);
+                storage.updateGuild(guild);
+            }
             guildsById.put(guild.getId(), guild);
             for (GuildMember member : guild.getMembers()) {
                 playerToGuild.put(member.getUuid(), guild.getId());
@@ -98,6 +154,18 @@ public final class GuildManager {
         }
         for (Map.Entry<UUID, Map<UUID, GuildFunctionRequest>> entry : storage.loadAllFunctionRequests().entrySet()) {
             pendingFunctionRequests.put(entry.getKey(), new ConcurrentHashMap<>(entry.getValue()));
+        }
+        for (Map.Entry<UUID, Set<UUID>> entry : storage.loadAllPeaceRequests().entrySet()) {
+            Set<UUID> set = ConcurrentHashMap.newKeySet();
+            set.addAll(entry.getValue());
+            peaceRequests.put(entry.getKey(), set);
+        }
+        for (GuildVote vote : storage.loadAllVotes()) {
+            if (guildsById.containsKey(vote.getGuildId())) {
+                activeVotes.computeIfAbsent(vote.getGuildId(), ignored -> new ConcurrentHashMap<>())
+                        .put(vote.getId(), vote);
+                voteIdToGuild.put(vote.getId(), vote.getGuildId());
+            }
         }
     }
 
@@ -264,6 +332,23 @@ public final class GuildManager {
             return OperationResult.fail("A guilda já atingiu o limite máximo de " + settings.maxMembers() + " membros.");
         }
 
+        if (inviter.getRole() == GuildRole.OFFICER && shouldRequireVote(guild, GuildRole.OFFICER)) {
+            return openVote(guild, GuildRole.OFFICER, inviter, GuildVoteAction.INVITE_PLAYER,
+                    targetUuid.toString(), targetUuid + ";" + targetName,
+                    "Convidar " + targetName);
+        }
+
+        return executeInvitePlayer(guild, inviterUuid, inviterName, targetUuid, targetName);
+    }
+
+    private OperationResult<GuildInvite> executeInvitePlayer(Guild guild, UUID inviterUuid, String inviterName, UUID targetUuid, String targetName) {
+        if (playerToGuild.containsKey(targetUuid)) {
+            return OperationResult.fail(targetName + " já faz parte de uma guilda.");
+        }
+        if (settings.maxMembers() > 0 && guild.getMemberCount() >= settings.maxMembers()) {
+            return OperationResult.fail("A guilda já atingiu o limite máximo de " + settings.maxMembers() + " membros.");
+        }
+
         long expiresAt = System.currentTimeMillis() + (settings.inviteExpireSeconds() * 1000L);
         GuildInvite invite = new GuildInvite(
                 guild.getId(),
@@ -322,12 +407,100 @@ public final class GuildManager {
             return OperationResult.fail("Erro ao entrar na guilda.");
         }
 
+        GuildType previousType = guild.getType();
         guild.addMember(member);
         playerToGuild.put(playerUuid, guild.getId());
         pendingInvites.remove(playerUuid);
+        handleTypeTransition(guild, previousType);
         onVisualUpdate.run();
 
         return OperationResult.ok("Você entrou na guilda &f" + guild.getName() + " &8[" + guild.getColor().getLegacyCode() + guild.getTag() + "&8]&a!", guild);
+    }
+
+    public OperationResult<Guild> joinOpenGuild(UUID playerUuid, String playerName, UUID guildId) {
+        if (playerToGuild.containsKey(playerUuid)) {
+            return OperationResult.fail("Você já está em uma guilda.");
+        }
+        Guild guild = guildsById.get(guildId);
+        if (guild == null) {
+            return OperationResult.fail("Guilda não encontrada.");
+        }
+        if (!guild.isOpen()) {
+            return OperationResult.fail("Esta guilda é fechada. Você precisa de um convite para entrar.");
+        }
+        if (settings.maxMembers() > 0 && guild.getMemberCount() >= settings.maxMembers()) {
+            return OperationResult.fail("A guilda atingiu o limite máximo de membros.");
+        }
+
+        GuildMember member = new GuildMember(playerUuid, playerName, GuildRole.MEMBER, System.currentTimeMillis());
+        try {
+            storage.upsertMember(guild.getId(), member);
+        } catch (SQLException ex) {
+            return OperationResult.fail("Erro ao entrar na guilda.");
+        }
+
+        GuildType previousType = guild.getType();
+        guild.addMember(member);
+        playerToGuild.put(playerUuid, guild.getId());
+        pendingInvites.remove(playerUuid);
+        handleTypeTransition(guild, previousType);
+        onVisualUpdate.run();
+
+        return OperationResult.ok("Você entrou na guilda aberta &f" + guild.getName() + " &8[" + guild.getColor().getLegacyCode() + guild.getTag() + "&8]&a!", guild);
+    }
+
+    public OperationResult<Guild> setGuildOpen(UUID actorUuid, boolean open) {
+        Optional<Guild> guildOpt = getGuildOf(actorUuid);
+        if (guildOpt.isEmpty()) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        Guild guild = guildOpt.get();
+        GuildMember actor = guild.getMember(actorUuid).orElse(null);
+        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+            return OperationResult.fail("Apenas o Líder pode alterar a entrada aberta da guilda.");
+        }
+        if (guild.getType() == GuildType.ANARQUIA && !open) {
+            return OperationResult.fail("Guildas em Anarquia permanecem abertas automaticamente.");
+        }
+        if (guild.isOpen() == open) {
+            return OperationResult.fail(open ? "A guilda já está aberta." : "A guilda já está fechada.");
+        }
+
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.SET_OPEN,
+                    "open", Boolean.toString(open),
+                    open ? "Abrir entrada livre da guilda" : "Fechar entrada livre da guilda");
+        }
+
+        return executeSetGuildOpen(guild, open);
+    }
+
+    private OperationResult<Guild> executeSetGuildOpen(Guild guild, boolean open) {
+        if (guild.getType() == GuildType.ANARQUIA && !open) {
+            return OperationResult.fail("Guildas em Anarquia permanecem abertas automaticamente.");
+        }
+        boolean previous = guild.isOpen();
+        guild.setOpen(open);
+        try {
+            storage.updateGuild(guild);
+        } catch (SQLException ex) {
+            guild.setOpen(previous);
+            return OperationResult.fail("Erro ao atualizar configuração da guilda.");
+        }
+
+        return OperationResult.ok(
+                open ? "Guilda &aABERTA&f! Qualquer jogador pode entrar sem convite."
+                        : "Guilda &cFECHADA&f! Agora é necessário convite para entrar.",
+                guild
+        );
+    }
+
+    public OperationResult<Guild> toggleGuildOpen(UUID actorUuid) {
+        Optional<Guild> guildOpt = getGuildOf(actorUuid);
+        if (guildOpt.isEmpty()) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        return setGuildOpen(actorUuid, !guildOpt.get().isOpen());
     }
 
     public OperationResult<Void> declineInvite(UUID playerUuid, UUID guildId) {
@@ -356,11 +529,11 @@ public final class GuildManager {
         if (member == null) {
             return OperationResult.fail("Você não está em nenhuma guilda.");
         }
-        if (member.getRole() == GuildRole.LEADER) {
-            if (guild.getMemberCount() > 1) {
-                return OperationResult.fail("Você é o Líder! Transfira a liderança para outro membro ou desfaça a guilda.");
-            }
-            return disbandGuild(playerUuid);
+        if (guild.getMemberCount() <= 1) {
+            return disbandGuildInternal(guild, true);
+        }
+        if (member.getRole() == GuildRole.LEADER && guild.getLeaderCount() <= 1) {
+            return OperationResult.fail("Você é o único Líder! Transfira a liderança, promova outro Líder ou desfaça a guilda.");
         }
 
         onMemberRemoved.accept(playerUuid);
@@ -372,10 +545,13 @@ public final class GuildManager {
             return OperationResult.fail("Erro ao sair da guilda.");
         }
 
+        GuildType previousType = guild.getType();
         guild.removeMember(playerUuid);
         playerToGuild.remove(playerUuid);
         guildChatToggled.remove(playerUuid);
         removePendingFunctionRequestFromCache(guild.getId(), playerUuid);
+        handleTypeTransition(guild, previousType);
+        reevaluateVotesOnMemberChange(guild);
         onVisualUpdate.run();
 
         return OperationResult.ok("Você saiu da guilda &f" + guild.getName() + "&e.", guild);
@@ -391,6 +567,17 @@ public final class GuildManager {
         if (actor == null || actor.getRole() != GuildRole.LEADER) {
             return OperationResult.fail("Apenas o Líder pode desfazer a guilda.");
         }
+        if (hasRemainingChestItems.test(guild)) {
+            return OperationResult.fail("Esvazie o baú da guilda (/guild chest) antes de desfazer a guilda!");
+        }
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.DISBAND_GUILD,
+                    "disband", "", "Desfazer a guilda " + guild.getName());
+        }
+        return disbandGuildInternal(guild, false);
+    }
+
+    private OperationResult<Guild> disbandGuildInternal(Guild guild, boolean leavingLastMember) {
         if (hasRemainingChestItems.test(guild)) {
             return OperationResult.fail("Esvazie o baú da guilda (/guild chest) antes de desfazer a guilda!");
         }
@@ -410,13 +597,22 @@ public final class GuildManager {
         pendingAllyRequests.remove(guild.getId());
         pendingAllyRequests.values().forEach(map -> map.remove(guild.getId()));
         pendingFunctionRequests.remove(guild.getId());
+        peaceRequests.remove(guild.getId());
+        peaceRequests.values().forEach(set -> set.remove(guild.getId()));
+        Map<Integer, GuildVote> removedVotes = activeVotes.remove(guild.getId());
+        if (removedVotes != null) {
+            removedVotes.keySet().forEach(voteIdToGuild::remove);
+        }
         for (GuildMember m : guild.getMembers()) {
             playerToGuild.remove(m.getUuid());
             guildChatToggled.remove(m.getUuid());
         }
         onVisualUpdate.run();
 
-        return OperationResult.ok("A guilda &f" + guild.getName() + " &cfoi desfeita.", guild);
+        String msg = leavingLastMember
+                ? "Você saiu e a guilda &f" + guild.getName() + " &cfoi desfeita por ficar sem membros."
+                : "A guilda &f" + guild.getName() + " &cfoi desfeita.";
+        return OperationResult.ok(msg, guild);
     }
 
     public OperationResult<GuildMember> kickMember(UUID actorUuid, UUID targetUuid) {
@@ -437,6 +633,21 @@ public final class GuildManager {
             return OperationResult.fail("Você não tem permissão para expulsar esse membro.");
         }
 
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.KICK_MEMBER,
+                    targetUuid.toString(), targetUuid.toString(),
+                    "Expulsar " + target.getLastKnownName());
+        }
+
+        return executeKickMember(guild, target);
+    }
+
+    private OperationResult<GuildMember> executeKickMember(Guild guild, GuildMember target) {
+        UUID targetUuid = target.getUuid();
+        if (!guild.hasMember(targetUuid)) {
+            return OperationResult.fail("Jogador não encontrado na sua guilda.");
+        }
+
         onMemberRemoved.accept(targetUuid);
 
         try {
@@ -446,19 +657,19 @@ public final class GuildManager {
             return OperationResult.fail("Erro ao expulsar o membro.");
         }
 
+        GuildType previousType = guild.getType();
         guild.removeMember(targetUuid);
         playerToGuild.remove(targetUuid);
         guildChatToggled.remove(targetUuid);
         removePendingFunctionRequestFromCache(guild.getId(), targetUuid);
+        handleTypeTransition(guild, previousType);
+        reevaluateVotesOnMemberChange(guild);
         onVisualUpdate.run();
 
         return OperationResult.ok("&f" + target.getLastKnownName() + " &cfoi expulso da guilda.", target);
     }
 
     public OperationResult<GuildMember> setMemberRole(UUID actorUuid, UUID targetUuid, GuildRole newRole) {
-        if (newRole == GuildRole.LEADER) {
-            return transferLeadership(actorUuid, targetUuid);
-        }
         Optional<Guild> guildOpt = getGuildOf(actorUuid);
         if (guildOpt.isEmpty()) {
             return OperationResult.fail("Você não está em nenhuma guilda.");
@@ -466,26 +677,47 @@ public final class GuildManager {
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
         GuildMember target = guild.getMember(targetUuid).orElse(null);
-        if (actor == null || !actor.getRole().canManageRoles()) {
+        boolean isSelfOfficerDemote = actor != null
+                && actorUuid.equals(targetUuid)
+                && actor.getRole() == GuildRole.OFFICER
+                && newRole == GuildRole.MEMBER;
+        if (actor == null || (!actor.getRole().canManageRoles() && !isSelfOfficerDemote)) {
             return OperationResult.fail("Apenas o Líder pode alterar cargos.");
         }
         if (target == null) {
             return OperationResult.fail("Jogador não encontrado na sua guilda.");
         }
-        if (actorUuid.equals(targetUuid)) {
-            return OperationResult.fail("Você já é o Líder.");
-        }
         if (target.getRole() == newRole) {
             return OperationResult.fail(target.getLastKnownName() + " já possui o cargo " + newRole.getDisplayName() + ".");
         }
 
+        if (!isSelfOfficerDemote && shouldRequireVote(guild, GuildRole.LEADER)) {
+            GuildVoteAction action = newRole.getWeight() > target.getRole().getWeight()
+                    ? GuildVoteAction.PROMOTE_MEMBER
+                    : GuildVoteAction.DEMOTE_MEMBER;
+            String verb = action == GuildVoteAction.PROMOTE_MEMBER ? "Promover " : "Rebaixar ";
+            return openVote(guild, GuildRole.LEADER, actor, action,
+                    targetUuid.toString(), targetUuid + ";" + newRole.name(),
+                    verb + target.getLastKnownName() + " para " + newRole.getDisplayName());
+        }
+
+        return executeSetMemberRole(guild, target, newRole);
+    }
+
+    private OperationResult<GuildMember> executeSetMemberRole(Guild guild, GuildMember target, GuildRole newRole) {
+        GuildRole previousRole = target.getRole();
+        GuildType previousType = guild.getType();
         target.setRole(newRole);
         try {
             storage.upsertMember(guild.getId(), target);
         } catch (SQLException ex) {
+            target.setRole(previousRole);
             return OperationResult.fail("Erro ao atualizar cargo.");
         }
 
+        handleTypeTransition(guild, previousType);
+        reevaluateVotesOnMemberChange(guild);
+        onVisualUpdate.run();
         return OperationResult.ok("Cargo de &f" + target.getLastKnownName() + " &aalterado para &f" + newRole.getDisplayName() + "&a.", target);
     }
 
@@ -579,6 +811,17 @@ public final class GuildManager {
             return OperationResult.fail(target.getLastKnownName() + " já está com a função " + finalFunc.getDisplayName() + ".");
         }
 
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.SET_FUNCTION,
+                    targetUuid.toString(), targetUuid + ";" + finalFunc.name(),
+                    "Definir função de " + target.getLastKnownName() + " para " + finalFunc.getDisplayName());
+        }
+
+        return executeSetMemberFunction(guild, target, finalFunc);
+    }
+
+    private OperationResult<GuildMember> executeSetMemberFunction(Guild guild, GuildMember target, GuildFunction finalFunc) {
+        UUID targetUuid = target.getUuid();
         GuildFunction previous = target.getFunctionRole();
         target.setFunctionRole(finalFunc);
         try {
@@ -617,6 +860,17 @@ public final class GuildManager {
             return OperationResult.fail("Não há solicitação de função pendente para &f" + target.getLastKnownName() + "&c.");
         }
 
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.APPROVE_FUNCTION,
+                    targetUuid.toString(), targetUuid.toString(),
+                    "Aprovar função " + req.requestedFunction().getDisplayName() + " para " + target.getLastKnownName());
+        }
+
+        return executeApproveFunctionRequest(guild, target, req);
+    }
+
+    private OperationResult<GuildMember> executeApproveFunctionRequest(Guild guild, GuildMember target, GuildFunctionRequest req) {
+        UUID targetUuid = target.getUuid();
         GuildFunction previous = target.getFunctionRole();
         target.setFunctionRole(req.requestedFunction());
         try {
@@ -651,6 +905,16 @@ public final class GuildManager {
             return OperationResult.fail("Não há solicitação de função pendente para esse jogador.");
         }
 
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.REJECT_FUNCTION,
+                    targetUuid.toString(), targetUuid.toString(),
+                    "Recusar função de " + req.playerName());
+        }
+
+        return executeRejectFunctionRequest(guild, targetUuid, req);
+    }
+
+    private OperationResult<GuildFunctionRequest> executeRejectFunctionRequest(Guild guild, UUID targetUuid, GuildFunctionRequest req) {
         try {
             storage.deleteFunctionRequest(targetUuid);
         } catch (SQLException ex) {
@@ -697,6 +961,17 @@ public final class GuildManager {
             return OperationResult.fail("Escolha outro membro da guilda para receber a liderança.");
         }
 
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.TRANSFER_LEADERSHIP,
+                    targetUuid.toString(), actorUuid + ";" + targetUuid,
+                    "Transferir liderança para " + target.getLastKnownName());
+        }
+
+        return executeTransferLeadership(guild, actor, target);
+    }
+
+    private OperationResult<GuildMember> executeTransferLeadership(Guild guild, GuildMember actor, GuildMember target) {
+        GuildType previousType = guild.getType();
         actor.setRole(GuildRole.OFFICER);
         target.setRole(GuildRole.LEADER);
         try {
@@ -706,7 +981,30 @@ public final class GuildManager {
             return OperationResult.fail("Erro ao transferir liderança.");
         }
 
+        handleTypeTransition(guild, previousType);
+        reevaluateVotesOnMemberChange(guild);
         return OperationResult.ok("Liderança transferida para &f" + target.getLastKnownName() + "&a!", target);
+    }
+
+    private void handleTypeTransition(Guild guild, GuildType previousType) {
+        GuildType newType = guild.recalculateType();
+        if (previousType == newType) {
+            return;
+        }
+        if (newType == GuildType.ANARQUIA && !guild.isOpen()) {
+            guild.setOpen(true);
+            try {
+                storage.updateGuild(guild);
+            } catch (SQLException ignored) {
+            }
+        } else if (previousType == GuildType.ANARQUIA && newType != GuildType.ANARQUIA && guild.isOpen()) {
+            guild.setOpen(false);
+            try {
+                storage.updateGuild(guild);
+            } catch (SQLException ignored) {
+            }
+        }
+        onTypeChanged.onTypeChanged(guild, previousType, newType);
     }
 
     public OperationResult<Guild> updateAppearance(UUID actorUuid, String newName, String newTag, GuildColor newColor) {
@@ -733,6 +1031,16 @@ public final class GuildManager {
             return OperationResult.fail(tagError);
         }
 
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.UPDATE_APPEARANCE,
+                    "appearance", finalName + "\n" + finalTag + "\n" + finalColor.name(),
+                    "Alterar visual para [" + finalTag + "] " + finalName + " (" + finalColor.getDisplayName() + ")");
+        }
+
+        return executeUpdateAppearance(guild, finalName, finalTag, finalColor);
+    }
+
+    private OperationResult<Guild> executeUpdateAppearance(Guild guild, String finalName, String finalTag, GuildColor finalColor) {
         guild.setName(finalName);
         guild.setTag(finalTag);
         guild.setColor(finalColor);
@@ -761,6 +1069,15 @@ public final class GuildManager {
             return OperationResult.fail("Bandeira inválida.");
         }
 
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.SET_BANNER,
+                    "banner", bannerData, "Definir nova bandeira da guilda");
+        }
+
+        return executeSetBanner(guild, bannerData);
+    }
+
+    private OperationResult<Guild> executeSetBanner(Guild guild, String bannerData) {
         guild.setBannerData(bannerData);
         try {
             storage.updateGuild(guild);
@@ -785,6 +1102,15 @@ public final class GuildManager {
             return OperationResult.fail("Sua guilda ainda não possui uma bandeira definida.");
         }
 
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.CLEAR_BANNER,
+                    "banner", "", "Remover bandeira da guilda");
+        }
+
+        return executeClearBanner(guild);
+    }
+
+    private OperationResult<Guild> executeClearBanner(Guild guild) {
         guild.setBannerData(null);
         try {
             storage.updateGuild(guild);
@@ -831,6 +1157,16 @@ public final class GuildManager {
             }
         }
 
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.SET_HOME,
+                    "home", home.world() + ";" + home.x() + ";" + home.y() + ";" + home.z(),
+                    "Definir base em " + home.formatCoordinates());
+        }
+
+        return executeSetHome(guild, home);
+    }
+
+    private OperationResult<GuildHome> executeSetHome(Guild guild, GuildHome home) {
         GuildHome previousHome = guild.getHome();
         guild.setHome(home);
         try {
@@ -859,6 +1195,15 @@ public final class GuildManager {
             return OperationResult.fail("Sua guilda ainda não tem uma base marcada.");
         }
 
+        if (shouldRequireVote(guild, GuildRole.LEADER)) {
+            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.CLEAR_HOME,
+                    "home", "", "Remover coordenadas da base");
+        }
+
+        return executeClearHome(guild);
+    }
+
+    private OperationResult<Void> executeClearHome(Guild guild) {
         GuildHome previousHome = guild.getHome();
         guild.setHome(null);
         try {
@@ -923,6 +1268,9 @@ public final class GuildManager {
         if (target == null) {
             return OperationResult.fail("Guilda não encontrada.");
         }
+        if (getRelation(own.getId(), target.getId()) == GuildRelationType.WAR) {
+            return OperationResult.fail("Vocês estão em Guerra com " + target.getName() + "! Use /g paz " + target.getTag() + " para encerrar a guerra.");
+        }
         if (getRelation(own.getId(), target.getId()) == GuildRelationType.ALLY) {
             return OperationResult.fail("Vocês já são aliados de " + target.getName() + ".");
         }
@@ -932,6 +1280,28 @@ public final class GuildManager {
                 .anyMatch(r -> r.requesterGuildId().equals(target.getId()));
         if (hasIncoming) {
             return acceptAlly(actorUuid, target.getId());
+        }
+
+        if (shouldRequireVote(own, actor.getRole())) {
+            return openVote(own, actor.getRole(), actor, GuildVoteAction.REQUEST_ALLY,
+                    targetGuildId.toString(), targetGuildId.toString(),
+                    "Pedir aliança com [" + target.getTag() + "] " + target.getName());
+        }
+
+        return executeRequestAlly(own, target);
+    }
+
+    private OperationResult<GuildRelationType> executeRequestAlly(Guild own, Guild target) {
+        if (getRelation(own.getId(), target.getId()) == GuildRelationType.WAR) {
+            return OperationResult.fail("Vocês estão em Guerra com " + target.getName() + ".");
+        }
+        if (getRelation(own.getId(), target.getId()) == GuildRelationType.ALLY) {
+            return OperationResult.fail("Vocês já são aliados de " + target.getName() + ".");
+        }
+        boolean hasIncoming = getPendingAllyRequests(own.getId()).stream()
+                .anyMatch(r -> r.requesterGuildId().equals(target.getId()));
+        if (hasIncoming) {
+            return executeAcceptAlly(own, target);
         }
 
         long expiresAt = System.currentTimeMillis() + (settings.inviteExpireSeconds() * 1000L);
@@ -964,12 +1334,26 @@ public final class GuildManager {
             return OperationResult.fail("Essa guilda não existe mais.");
         }
 
+        if (getRelation(own.getId(), requester.getId()) == GuildRelationType.WAR) {
+            return OperationResult.fail("Vocês estão em Guerra com " + requester.getName() + "! Use /g paz " + requester.getTag() + ".");
+        }
         boolean exists = getPendingAllyRequests(own.getId()).stream()
                 .anyMatch(r -> r.requesterGuildId().equals(requesterGuildId));
         if (!exists) {
             return OperationResult.fail("Não existe nenhum pedido de aliança dessa guilda.");
         }
 
+        if (shouldRequireVote(own, actor.getRole())) {
+            return openVote(own, actor.getRole(), actor, GuildVoteAction.ACCEPT_ALLY,
+                    requesterGuildId.toString(), requesterGuildId.toString(),
+                    "Aceitar aliança de [" + requester.getTag() + "] " + requester.getName());
+        }
+
+        return executeAcceptAlly(own, requester);
+    }
+
+    private OperationResult<GuildRelationType> executeAcceptAlly(Guild own, Guild requester) {
+        UUID requesterGuildId = requester.getId();
         try {
             storage.setRelation(own.getId(), requester.getId(), GuildRelationType.ALLY);
             storage.setRelation(requester.getId(), own.getId(), GuildRelationType.ALLY);
@@ -1028,10 +1412,26 @@ public final class GuildManager {
         if (target == null) {
             return OperationResult.fail("Guilda não encontrada.");
         }
+        if (getRelation(own.getId(), target.getId()) == GuildRelationType.WAR) {
+            return OperationResult.fail("Vocês já estão em Guerra com " + target.getName() + "!");
+        }
         if (getRelation(own.getId(), target.getId()) == GuildRelationType.RIVAL) {
             return OperationResult.fail(target.getName() + " já está marcada como rival.");
         }
 
+        if (shouldRequireVote(own, actor.getRole())) {
+            return openVote(own, actor.getRole(), actor, GuildVoteAction.SET_RIVAL,
+                    targetGuildId.toString(), targetGuildId.toString(),
+                    "Marcar [" + target.getTag() + "] " + target.getName() + " como rival");
+        }
+
+        return executeSetRival(own, target);
+    }
+
+    private OperationResult<GuildRelationType> executeSetRival(Guild own, Guild target) {
+        if (getRelation(own.getId(), target.getId()) == GuildRelationType.WAR) {
+            return OperationResult.fail("Vocês já estão em Guerra com " + target.getName() + "!");
+        }
         boolean wasAlly = getRelation(own.getId(), target.getId()) == GuildRelationType.ALLY;
         try {
             storage.setRelation(own.getId(), target.getId(), GuildRelationType.RIVAL);
@@ -1074,6 +1474,27 @@ public final class GuildManager {
         }
 
         GuildRelationType current = getRelation(own.getId(), target.getId());
+        if (current == GuildRelationType.WAR) {
+            return OperationResult.fail("Vocês estão em Guerra com " + target.getName() + "! Use /g paz " + target.getTag() + " para encerrar a guerra por acordo mútuo.");
+        }
+        if (current == GuildRelationType.NEUTRAL) {
+            return OperationResult.fail("Sua relação com " + target.getName() + " já é neutra.");
+        }
+
+        if (shouldRequireVote(own, actor.getRole())) {
+            return openVote(own, actor.getRole(), actor, GuildVoteAction.SET_NEUTRAL,
+                    targetGuildId.toString(), targetGuildId.toString(),
+                    "Tornar relação com [" + target.getTag() + "] " + target.getName() + " neutra");
+        }
+
+        return executeSetNeutral(own, target);
+    }
+
+    private OperationResult<GuildRelationType> executeSetNeutral(Guild own, Guild target) {
+        GuildRelationType current = getRelation(own.getId(), target.getId());
+        if (current == GuildRelationType.WAR) {
+            return OperationResult.fail("Vocês estão em Guerra com " + target.getName() + "!");
+        }
         if (current == GuildRelationType.NEUTRAL) {
             return OperationResult.fail("Sua relação com " + target.getName() + " já é neutra.");
         }
@@ -1099,6 +1520,513 @@ public final class GuildManager {
         }
 
         return OperationResult.ok("Relação com &f" + target.getName() + " &evoltou para neutra.", GuildRelationType.NEUTRAL);
+    }
+
+    // ==================== SGG FASE 2: GUERRA E PAZ ====================
+
+    public boolean isInWar(UUID guildId) {
+        Map<UUID, GuildRelationType> map = relations.get(guildId);
+        if (map == null || map.isEmpty()) {
+            return false;
+        }
+        return map.values().stream().anyMatch(r -> r == GuildRelationType.WAR);
+    }
+
+    public int getWarCount(UUID guildId) {
+        Map<UUID, GuildRelationType> map = relations.get(guildId);
+        if (map == null || map.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (GuildRelationType type : map.values()) {
+            if (type == GuildRelationType.WAR) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public boolean hasPeaceRequested(UUID guildId, UUID targetGuildId) {
+        Set<UUID> set = peaceRequests.get(guildId);
+        return set != null && set.contains(targetGuildId);
+    }
+
+    /**
+     * Evaluates a PvP kill between two players. Triggers automatic WAR if a Leader or Officer
+     * kills a Leader or Officer of another guild.
+     */
+    public boolean handlePvpKill(UUID killerUuid, UUID victimUuid) {
+        if (!settings.sggWarEnabled() || killerUuid == null || victimUuid == null || killerUuid.equals(victimUuid)) {
+            return false;
+        }
+        Optional<Guild> killerGuildOpt = getGuildOf(killerUuid);
+        Optional<Guild> victimGuildOpt = getGuildOf(victimUuid);
+        if (killerGuildOpt.isEmpty() || victimGuildOpt.isEmpty()) {
+            return false;
+        }
+        Guild killerGuild = killerGuildOpt.get();
+        Guild victimGuild = victimGuildOpt.get();
+        if (killerGuild.getId().equals(victimGuild.getId())) {
+            return false;
+        }
+
+        GuildMember killerMember = killerGuild.getMember(killerUuid).orElse(null);
+        GuildMember victimMember = victimGuild.getMember(victimUuid).orElse(null);
+        if (killerMember == null || victimMember == null) {
+            return false;
+        }
+        if (killerMember.getRole() == GuildRole.MEMBER || victimMember.getRole() == GuildRole.MEMBER) {
+            return false;
+        }
+
+        GuildRelationType current = getRelation(killerGuild.getId(), victimGuild.getId());
+        if (current == GuildRelationType.WAR) {
+            return false;
+        }
+        if (!settings.sggWarAllowOnAllies() && current == GuildRelationType.ALLY) {
+            return false;
+        }
+
+        try {
+            storage.setRelation(killerGuild.getId(), victimGuild.getId(), GuildRelationType.WAR);
+            storage.setRelation(victimGuild.getId(), killerGuild.getId(), GuildRelationType.WAR);
+        } catch (SQLException ex) {
+            return false;
+        }
+
+        relations.computeIfAbsent(killerGuild.getId(), ignored -> new ConcurrentHashMap<>())
+                .put(victimGuild.getId(), GuildRelationType.WAR);
+        relations.computeIfAbsent(victimGuild.getId(), ignored -> new ConcurrentHashMap<>())
+                .put(killerGuild.getId(), GuildRelationType.WAR);
+
+        clearPeaceRequestPair(killerGuild.getId(), victimGuild.getId());
+        Map<UUID, AllyRequest> reqA = pendingAllyRequests.get(killerGuild.getId());
+        if (reqA != null) {
+            reqA.remove(victimGuild.getId());
+        }
+        Map<UUID, AllyRequest> reqB = pendingAllyRequests.get(victimGuild.getId());
+        if (reqB != null) {
+            reqB.remove(killerGuild.getId());
+        }
+
+        onWarDeclared.accept(killerGuild, victimGuild);
+        return true;
+    }
+
+    public OperationResult<GuildRelationType> requestOrAcceptPeace(UUID actorUuid, UUID targetGuildId) {
+        Optional<Guild> guildOpt = getGuildOf(actorUuid);
+        if (guildOpt.isEmpty()) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        Guild own = guildOpt.get();
+        GuildMember actor = own.getMember(actorUuid).orElse(null);
+        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+            return OperationResult.fail("Apenas o Líder pode solicitar ou aceitar acordo de paz.");
+        }
+        Guild target = guildsById.get(targetGuildId);
+        if (target == null) {
+            return OperationResult.fail("Guilda não encontrada.");
+        }
+        if (getRelation(own.getId(), target.getId()) != GuildRelationType.WAR) {
+            return OperationResult.fail("Sua guilda não está em guerra com " + target.getName() + ".");
+        }
+        if (hasPeaceRequested(own.getId(), target.getId())) {
+            return OperationResult.fail("Sua guilda já enviou um pedido de paz para " + target.getName() + ". Aguarde a resposta deles.");
+        }
+
+        if (shouldRequireVote(own, GuildRole.LEADER)) {
+            return openVote(own, GuildRole.LEADER, actor, GuildVoteAction.REQUEST_PEACE,
+                    targetGuildId.toString(), targetGuildId.toString(),
+                    "Acordo de paz com [" + target.getTag() + "] " + target.getName());
+        }
+
+        return executeRequestPeace(own, target);
+    }
+
+    private OperationResult<GuildRelationType> executeRequestPeace(Guild own, Guild target) {
+        if (getRelation(own.getId(), target.getId()) != GuildRelationType.WAR) {
+            return OperationResult.fail("Sua guilda não está em guerra com " + target.getName() + ".");
+        }
+
+        if (hasPeaceRequested(target.getId(), own.getId())) {
+            try {
+                storage.setRelation(own.getId(), target.getId(), GuildRelationType.NEUTRAL);
+                storage.setRelation(target.getId(), own.getId(), GuildRelationType.NEUTRAL);
+            } catch (SQLException ex) {
+                return OperationResult.fail("Erro ao firmar acordo de paz.");
+            }
+            Map<UUID, GuildRelationType> ownMap = relations.get(own.getId());
+            if (ownMap != null) {
+                ownMap.remove(target.getId());
+            }
+            Map<UUID, GuildRelationType> targetMap = relations.get(target.getId());
+            if (targetMap != null) {
+                targetMap.remove(own.getId());
+            }
+            clearPeaceRequestPair(own.getId(), target.getId());
+            onPeaceSigned.accept(own, target);
+            return OperationResult.ok("Acordo de paz firmado com &f" + target.getName() + "&a! A guerra terminou.", GuildRelationType.NEUTRAL);
+        }
+
+        try {
+            storage.setPeaceRequested(own.getId(), target.getId(), true);
+        } catch (SQLException ex) {
+            return OperationResult.fail("Erro ao registrar pedido de paz.");
+        }
+        peaceRequests.computeIfAbsent(own.getId(), ignored -> ConcurrentHashMap.newKeySet()).add(target.getId());
+        onPeaceRequested.accept(own, target);
+        return OperationResult.ok("Pedido de paz enviado para &f" + target.getName() + "&e. A guerra só termina quando eles também aceitarem (/g paz " + own.getTag() + ").", GuildRelationType.WAR);
+    }
+
+    public OperationResult<Void> cancelPeaceRequest(UUID actorUuid, UUID targetGuildId) {
+        Optional<Guild> guildOpt = getGuildOf(actorUuid);
+        if (guildOpt.isEmpty()) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        Guild own = guildOpt.get();
+        GuildMember actor = own.getMember(actorUuid).orElse(null);
+        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+            return OperationResult.fail("Apenas o Líder pode cancelar um pedido de paz.");
+        }
+        if (!hasPeaceRequested(own.getId(), targetGuildId)) {
+            return OperationResult.fail("Não há pedido de paz pendente para essa guilda.");
+        }
+        try {
+            storage.setPeaceRequested(own.getId(), targetGuildId, false);
+        } catch (SQLException ex) {
+            return OperationResult.fail("Erro ao cancelar pedido de paz.");
+        }
+        Set<UUID> set = peaceRequests.get(own.getId());
+        if (set != null) {
+            set.remove(targetGuildId);
+        }
+        return OperationResult.ok("Pedido de paz cancelado.");
+    }
+
+    private void clearPeaceRequestPair(UUID guildA, UUID guildB) {
+        Set<UUID> setA = peaceRequests.get(guildA);
+        if (setA != null) {
+            setA.remove(guildB);
+        }
+        Set<UUID> setB = peaceRequests.get(guildB);
+        if (setB != null) {
+            setB.remove(guildA);
+        }
+    }
+
+    // ==================== SGG FASE 2: SISTEMA DE VOTACAO ====================
+
+    public boolean shouldRequireVote(Guild guild, GuildRole actorRole) {
+        if (!settings.sggVotingEnabled() || guild == null || actorRole == null) {
+            return false;
+        }
+        if (actorRole == GuildRole.LEADER && !settings.sggRequireVoteForLeaderActions()) {
+            return false;
+        }
+        if (actorRole == GuildRole.OFFICER && !settings.sggRequireVoteForOfficerActions()) {
+            return false;
+        }
+        if (actorRole == GuildRole.MEMBER) {
+            return false;
+        }
+        int count = 0;
+        for (GuildMember m : guild.getMembers()) {
+            if (m.getRole() == actorRole) {
+                count++;
+            }
+        }
+        return count > 1;
+    }
+
+    public List<GuildVote> getActiveVotes(UUID guildId) {
+        expireVotes();
+        Map<Integer, GuildVote> map = activeVotes.get(guildId);
+        if (map == null || map.isEmpty()) {
+            return List.of();
+        }
+        return map.values().stream()
+                .sorted(Comparator.comparingInt(GuildVote::getId))
+                .toList();
+    }
+
+    public Optional<GuildVote> getVoteById(int voteId) {
+        expireVotes();
+        UUID guildId = voteIdToGuild.get(voteId);
+        if (guildId == null) {
+            return Optional.empty();
+        }
+        Map<Integer, GuildVote> map = activeVotes.get(guildId);
+        return map == null ? Optional.empty() : Optional.ofNullable(map.get(voteId));
+    }
+
+    private <T> OperationResult<T> openVote(
+            Guild guild,
+            GuildRole voterRole,
+            GuildMember initiator,
+            GuildVoteAction action,
+            String targetKey,
+            String payload,
+            String description
+    ) {
+        expireVotes();
+        Map<Integer, GuildVote> guildVotes = activeVotes.computeIfAbsent(guild.getId(), ignored -> new ConcurrentHashMap<>());
+        for (GuildVote existing : guildVotes.values()) {
+            if (existing.getAction() == action
+                    && existing.getVoterRole() == voterRole
+                    && existing.getTargetKey().equals(targetKey)) {
+                return OperationResult.fail("Já existe uma votação aberta para essa ação (#" + existing.getId() + "). Use /g votar " + existing.getId() + " <sim|nao>.");
+            }
+        }
+
+        Set<UUID> eligible = new HashSet<>();
+        for (GuildMember member : guild.getMembers()) {
+            if (member.getRole() == voterRole) {
+                eligible.add(member.getUuid());
+            }
+        }
+
+        long now = System.currentTimeMillis();
+        long expiresAt = now + (Math.max(1, settings.sggVoteExpirationMinutes()) * 60_000L);
+
+        GuildVote vote;
+        try {
+            vote = storage.createVote(
+                    guild.getId(), action, voterRole,
+                    initiator.getUuid(), initiator.getLastKnownName(),
+                    targetKey, payload, description,
+                    eligible, now, expiresAt
+            );
+        } catch (SQLException ex) {
+            return OperationResult.fail("Erro ao abrir votação.");
+        }
+
+        guildVotes.put(vote.getId(), vote);
+        voteIdToGuild.put(vote.getId(), guild.getId());
+        onVoteOpened.accept(vote);
+
+        return OperationResult.ok(
+                "Votação #" + vote.getId() + " aberta (" + vote.getYesCount() + "/" + vote.getTotalEligible()
+                        + "): &f" + description + "&a. Outros " + voterRole.getDisplayName()
+                        + "es devem votar com &f/g votar " + vote.getId() + " <sim|nao>&a.",
+                null
+        );
+    }
+
+    public OperationResult<GuildVote> castVote(UUID playerUuid, int voteId, boolean approve) {
+        expireVotes();
+        Optional<Guild> guildOpt = getGuildOf(playerUuid);
+        if (guildOpt.isEmpty()) {
+            return OperationResult.fail("Você não está em nenhuma guilda.");
+        }
+        Guild guild = guildOpt.get();
+        Map<Integer, GuildVote> guildVotes = activeVotes.get(guild.getId());
+        GuildVote vote = guildVotes != null ? guildVotes.get(voteId) : null;
+        if (vote == null) {
+            return OperationResult.fail("Votação #" + voteId + " não encontrada ou já encerrada.");
+        }
+        if (!vote.isEligible(playerUuid)) {
+            return OperationResult.fail("Você não é elegível para votar nesta decisão (apenas " + vote.getVoterRole().getDisplayName() + ").");
+        }
+
+        vote.castVote(playerUuid, approve);
+        try {
+            storage.upsertVoteBallot(voteId, playerUuid, approve);
+        } catch (SQLException ex) {
+            return OperationResult.fail("Erro ao registrar seu voto.");
+        }
+
+        if (vote.isApproved()) {
+            concludeVote(guild, vote, true, "Maioria atingida (" + vote.getYesCount() + "/" + vote.getTotalEligible() + ")");
+            return OperationResult.ok("Voto registrado! Votação #" + voteId + " &aAPROVADA&f por maioria.", vote);
+        }
+        if (vote.isRejected()) {
+            concludeVote(guild, vote, false, "Maioria impossível (" + vote.getNoCount() + " votos NÃO de " + vote.getTotalEligible() + ")");
+            return OperationResult.ok("Voto registrado! Votação #" + voteId + " &cREJEITADA&f.", vote);
+        }
+
+        return OperationResult.ok(
+                "Voto " + (approve ? "&aSIM" : "&cNÃO") + " &fregistrado na votação #" + voteId
+                        + " (" + vote.getYesCount() + " SIM / " + vote.getNoCount() + " NÃO de " + vote.getTotalEligible() + ").",
+                vote
+        );
+    }
+
+    public void expireVotes() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<UUID, Map<Integer, GuildVote>> guildEntry : activeVotes.entrySet()) {
+            Guild guild = guildsById.get(guildEntry.getKey());
+            List<GuildVote> expired = new ArrayList<>();
+            for (GuildVote vote : guildEntry.getValue().values()) {
+                if (vote.isExpired(now)) {
+                    expired.add(vote);
+                }
+            }
+            for (GuildVote vote : expired) {
+                if (guild != null) {
+                    concludeVote(guild, vote, false, "Tempo esgotado sem maioria");
+                } else {
+                    guildEntry.getValue().remove(vote.getId());
+                    voteIdToGuild.remove(vote.getId());
+                    try {
+                        storage.deleteVote(vote.getId());
+                    } catch (SQLException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    private void reevaluateVotesOnMemberChange(Guild guild) {
+        Map<Integer, GuildVote> guildVotes = activeVotes.get(guild.getId());
+        if (guildVotes == null || guildVotes.isEmpty()) {
+            return;
+        }
+        List<GuildVote> snapshot = new ArrayList<>(guildVotes.values());
+        for (GuildVote vote : snapshot) {
+            if (!guildVotes.containsKey(vote.getId())) {
+                continue;
+            }
+            Set<UUID> currentEligible = new HashSet<>();
+            for (GuildMember m : guild.getMembers()) {
+                if (m.getRole() == vote.getVoterRole()) {
+                    currentEligible.add(m.getUuid());
+                }
+            }
+            vote.syncEligibleVoters(currentEligible);
+            try {
+                storage.syncVoteEligibleAndBallots(vote);
+            } catch (SQLException ignored) {
+            }
+            if (vote.isApproved()) {
+                concludeVote(guild, vote, true, "Maioria atingida após atualização de membros");
+            } else if (vote.isRejected()) {
+                concludeVote(guild, vote, false, "Rejeitada após atualização de membros");
+            }
+        }
+    }
+
+    private void concludeVote(Guild guild, GuildVote vote, boolean approved, String reason) {
+        Map<Integer, GuildVote> guildVotes = activeVotes.get(guild.getId());
+        if (guildVotes != null) {
+            guildVotes.remove(vote.getId());
+        }
+        voteIdToGuild.remove(vote.getId());
+        try {
+            storage.deleteVote(vote.getId());
+        } catch (SQLException ignored) {
+        }
+
+        if (approved) {
+            executeApprovedVote(guild, vote);
+        }
+        onVoteConcluded.onVoteEvent(guild, vote, approved, reason);
+    }
+
+    private void executeApprovedVote(Guild guild, GuildVote vote) {
+        String payload = vote.getPayload() != null ? vote.getPayload() : "";
+        switch (vote.getAction()) {
+            case KICK_MEMBER -> {
+                UUID targetUuid = UUID.fromString(payload);
+                guild.getMember(targetUuid).ifPresent(target -> executeKickMember(guild, target));
+            }
+            case INVITE_PLAYER -> {
+                String[] parts = payload.split(";", 2);
+                if (parts.length == 2) {
+                    executeInvitePlayer(guild, vote.getInitiatorUuid(), vote.getInitiatorName(),
+                            UUID.fromString(parts[0]), parts[1]);
+                }
+            }
+            case PROMOTE_MEMBER, DEMOTE_MEMBER -> {
+                String[] parts = payload.split(";", 2);
+                if (parts.length == 2) {
+                    UUID targetUuid = UUID.fromString(parts[0]);
+                    GuildRole role = GuildRole.fromNameOrDefault(parts[1]);
+                    guild.getMember(targetUuid).ifPresent(target -> executeSetMemberRole(guild, target, role));
+                }
+            }
+            case TRANSFER_LEADERSHIP -> {
+                String[] parts = payload.split(";", 2);
+                if (parts.length == 2) {
+                    GuildMember actor = guild.getMember(UUID.fromString(parts[0])).orElse(null);
+                    GuildMember target = guild.getMember(UUID.fromString(parts[1])).orElse(null);
+                    if (actor != null && target != null) {
+                        executeTransferLeadership(guild, actor, target);
+                    }
+                }
+            }
+            case SET_FUNCTION -> {
+                String[] parts = payload.split(";", 2);
+                if (parts.length == 2) {
+                    UUID targetUuid = UUID.fromString(parts[0]);
+                    GuildFunction fn = GuildFunction.fromNameOrDefault(parts[1]);
+                    guild.getMember(targetUuid).ifPresent(target -> executeSetMemberFunction(guild, target, fn));
+                }
+            }
+            case APPROVE_FUNCTION -> {
+                UUID targetUuid = UUID.fromString(payload);
+                GuildMember target = guild.getMember(targetUuid).orElse(null);
+                GuildFunctionRequest req = getPendingFunctionRequest(guild.getId(), targetUuid).orElse(null);
+                if (target != null && req != null) {
+                    executeApproveFunctionRequest(guild, target, req);
+                }
+            }
+            case REJECT_FUNCTION -> {
+                UUID targetUuid = UUID.fromString(payload);
+                GuildFunctionRequest req = getPendingFunctionRequest(guild.getId(), targetUuid).orElse(null);
+                if (req != null) {
+                    executeRejectFunctionRequest(guild, targetUuid, req);
+                }
+            }
+            case SET_HOME -> {
+                String[] parts = payload.split(";", 4);
+                if (parts.length == 4) {
+                    GuildHome home = new GuildHome(parts[0],
+                            Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+                    executeSetHome(guild, home);
+                }
+            }
+            case CLEAR_HOME -> executeClearHome(guild);
+            case UPDATE_APPEARANCE -> {
+                String[] parts = payload.split("\n", 3);
+                if (parts.length == 3) {
+                    executeUpdateAppearance(guild, parts[0], parts[1], GuildColor.fromNameOrDefault(parts[2]));
+                }
+            }
+            case SET_BANNER -> executeSetBanner(guild, payload);
+            case CLEAR_BANNER -> executeClearBanner(guild);
+            case DISBAND_GUILD -> disbandGuildInternal(guild, false);
+            case SET_OPEN -> executeSetGuildOpen(guild, Boolean.parseBoolean(payload));
+            case REQUEST_ALLY -> {
+                Guild target = guildsById.get(UUID.fromString(payload));
+                if (target != null) {
+                    executeRequestAlly(guild, target);
+                }
+            }
+            case ACCEPT_ALLY -> {
+                Guild requester = guildsById.get(UUID.fromString(payload));
+                if (requester != null) {
+                    executeAcceptAlly(guild, requester);
+                }
+            }
+            case SET_RIVAL -> {
+                Guild target = guildsById.get(UUID.fromString(payload));
+                if (target != null) {
+                    executeSetRival(guild, target);
+                }
+            }
+            case SET_NEUTRAL -> {
+                Guild target = guildsById.get(UUID.fromString(payload));
+                if (target != null) {
+                    executeSetNeutral(guild, target);
+                }
+            }
+            case REQUEST_PEACE -> {
+                Guild target = guildsById.get(UUID.fromString(payload));
+                if (target != null) {
+                    executeRequestPeace(guild, target);
+                }
+            }
+        }
     }
 
     public void updateKnownPlayerName(UUID playerUuid, String name) {

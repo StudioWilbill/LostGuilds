@@ -10,6 +10,7 @@ import com.lostguilds.model.GuildInvite;
 import com.lostguilds.model.GuildMember;
 import com.lostguilds.model.GuildRelationType;
 import com.lostguilds.model.GuildRole;
+import com.lostguilds.model.GuildVote;
 import com.lostguilds.service.GuildManager;
 import com.lostguilds.service.OperationResult;
 import com.lostguilds.visual.BannerSerializer;
@@ -114,6 +115,9 @@ public final class BedrockForms {
 
         String content = "§7Guilda: §f" + guild.getName()
                 + "\n§7Tag: §8[" + guild.getColor().getSectionCode() + guild.getTag() + "§8]"
+                + "\n§7Tipo: §f" + guild.getType().getDisplayName() + " (" + guild.getType().getTag() + ")"
+                + "\n§7Status: " + (guild.isOfficial() ? "§aOficial" : "§eEm Formação")
+                + "\n§7Entrada: " + (guild.isOpen() ? "§aAberta" : "§cFechada")
                 + "\n§7Seu cargo: §f" + role.getDisplayName()
                 + "\n§7Membros: §f" + membersText
                 + "\n§7Chat da Guilda: " + (gcEnabled ? "§aATIVADO" : "§cDESATIVADO");
@@ -140,6 +144,14 @@ public final class BedrockForms {
         if (role.canCustomize()) {
             builder.button("§6Personalizar Visual\n§r§7Alterar nome, tag ou cor");
             actions.add(() -> openCustomizeForm(player, guild, null));
+
+            builder.button((guild.isOpen() ? "§aEntrada: Aberta" : "§cEntrada: Fechada")
+                    + "\n§r§7Toque para alternar");
+            actions.add(() -> {
+                OperationResult<Guild> res = guildManager.toggleGuildOpen(player.getUniqueId());
+                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                openInGuildMenu(player, guild);
+            });
         }
 
         builder.button(guild.hasBanner()
@@ -149,8 +161,10 @@ public final class BedrockForms {
 
         int allyCount = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.ALLY).size();
         int rivalCount = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.RIVAL).size();
+        int warCount = guildManager.getWarCount(guild.getId());
         int pendingAllies = guildManager.getPendingAllyRequests(guild.getId()).size();
         String diploSub = "§a" + allyCount + " aliada(s) §8| §c" + rivalCount + " rival(is)"
+                + (warCount > 0 ? " §8| §4§l" + warCount + " guerra(s)" : "")
                 + (pendingAllies > 0 ? " §8| §e" + pendingAllies + " pedido(s)" : "");
         builder.button("§3Diplomacia\n§r" + diploSub);
         actions.add(() -> openDiplomacyForm(player, guild));
@@ -178,6 +192,10 @@ public final class BedrockForms {
                     : "&eChat da guilda &lDESATIVADO&e! Você voltou para o chat normal.");
             openMainMenu(player);
         });
+
+        List<GuildVote> activeVotes = guildManager.getActiveVotes(guild.getId());
+        builder.button("§e§lVotações (" + activeVotes.size() + ")\n§r§7Decisões da maioria");
+        actions.add(() -> openVotesForm(player, guild));
 
         builder.button("§fListar Guildas\n§r§7Ver guildas do servidor");
         actions.add(() -> openGuildListForm(player));
@@ -306,6 +324,7 @@ public final class BedrockForms {
 
         List<Guild> allies = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.ALLY);
         List<Guild> rivals = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.RIVAL);
+        List<Guild> wars = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.WAR);
         List<AllyRequest> requests = guildManager.getPendingAllyRequests(guild.getId());
 
         StringBuilder content = new StringBuilder();
@@ -320,6 +339,11 @@ public final class BedrockForms {
             content.append("§7Nenhuma\n");
         } else {
             content.append(String.join("§7, ", rivals.stream().map(g -> "§c[" + g.getTag() + "] " + g.getName()).toList())).append("\n");
+        }
+        if (!wars.isEmpty()) {
+            content.append("§4§lEm Guerra (").append(wars.size()).append("): ")
+                    .append(String.join("§7, ", wars.stream().map(g -> "§4§l[" + g.getTag() + "] " + g.getName()).toList()))
+                    .append("\n");
         }
         if (!requests.isEmpty()) {
             content.append("\n§eVocê tem §l").append(requests.size()).append(" §r§epedido(s) de aliança aguardando resposta.");
@@ -446,50 +470,80 @@ public final class BedrockForms {
     }
 
     private void openGuildRelationActionForm(Player player, Guild guild, Guild target) {
+        GuildRole actorRole = guild.getMember(player.getUniqueId())
+                .map(GuildMember::getRole)
+                .orElse(GuildRole.MEMBER);
         GuildRelationType current = guildManager.getRelation(guild.getId(), target.getId());
+        boolean ownPeaceReq = guildManager.hasPeaceRequested(guild.getId(), target.getId());
+        boolean otherPeaceReq = guildManager.hasPeaceRequested(target.getId(), guild.getId());
+
         SimpleForm.Builder builder = SimpleForm.builder()
                 .title("§3" + target.getName())
                 .content("§7Guilda: §f" + target.getName()
                         + " §8[" + target.getColor().getSectionCode() + target.getTag() + "§8]\n"
-                        + "§7Relação atual: " + current.getSectionCode() + current.getDisplayName());
+                        + "§7Relação atual: " + current.getSectionCode() + current.getDisplayName()
+                        + (current == GuildRelationType.WAR && otherPeaceReq ? "\n§a★ Esta guilda solicitou acordo de paz!" : "")
+                        + (current == GuildRelationType.WAR && ownPeaceReq ? "\n§eVocê já enviou um pedido de paz." : ""));
 
         List<Runnable> actions = new ArrayList<>();
 
-        if (current != GuildRelationType.ALLY) {
-            builder.button("§a§lPedir / Aceitar Aliança\n§r§7Marcar como guilda aliada");
-            actions.add(() -> {
-                OperationResult<GuildRelationType> res = guildManager.requestOrAcceptAlly(player.getUniqueId(), target.getId());
-                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                if (res.success()) {
-                    if (res.value() == GuildRelationType.ALLY) {
-                        visualManager.notifyGuild(target, "&aAgora vocês são aliados da guilda &f" + guild.getName() + "&a!", null);
-                    } else {
-                        platformUI.notifyAllyRequest(guild, target);
+        if (current == GuildRelationType.WAR) {
+            if (actorRole == GuildRole.LEADER) {
+                if (!ownPeaceReq) {
+                    builder.button(otherPeaceReq
+                            ? "§a§lAceitar Acordo de Paz\n§r§7Encerrar guerra e voltar a Neutra"
+                            : "§a§lSolicitar Acordo de Paz\n§r§7Propor fim da guerra");
+                    actions.add(() -> {
+                        OperationResult<GuildRelationType> res = guildManager.requestOrAcceptPeace(player.getUniqueId(), target.getId());
+                        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                        openDiplomacyForm(player, guild);
+                    });
+                } else {
+                    builder.button("§eCancelar Pedido de Paz\n§r§7Retirar proposta de paz");
+                    actions.add(() -> {
+                        OperationResult<Void> res = guildManager.cancelPeaceRequest(player.getUniqueId(), target.getId());
+                        visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+                        openDiplomacyForm(player, guild);
+                    });
+                }
+            }
+        } else {
+            if (current != GuildRelationType.ALLY) {
+                builder.button("§a§lPedir / Aceitar Aliança\n§r§7Marcar como guilda aliada");
+                actions.add(() -> {
+                    OperationResult<GuildRelationType> res = guildManager.requestOrAcceptAlly(player.getUniqueId(), target.getId());
+                    visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                    if (res.success() && res.value() != null) {
+                        if (res.value() == GuildRelationType.ALLY) {
+                            visualManager.notifyGuild(target, "&aAgora vocês são aliados da guilda &f" + guild.getName() + "&a!", null);
+                        } else {
+                            platformUI.notifyAllyRequest(guild, target);
+                        }
                     }
-                }
-                openDiplomacyForm(player, guild);
-            });
-        }
+                    openDiplomacyForm(player, guild);
+                });
+            }
 
-        if (current != GuildRelationType.RIVAL) {
-            builder.button("§c§lMarcar como Rival\n§r§7Definir esta guilda como rival");
-            actions.add(() -> {
-                OperationResult<GuildRelationType> res = guildManager.setRival(player.getUniqueId(), target.getId());
-                visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                if (res.success()) {
-                    visualManager.notifyGuild(target, "&cA guilda &f" + guild.getName() + " &cmarcou vocês como rivais.", null);
-                }
-                openDiplomacyForm(player, guild);
-            });
-        }
+            if (current != GuildRelationType.RIVAL) {
+                builder.button("§c§lMarcar como Rival\n§r§7Definir esta guilda como rival");
+                actions.add(() -> {
+                    OperationResult<GuildRelationType> res = guildManager.setRival(player.getUniqueId(), target.getId());
+                    visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+                    if (res.success() && res.value() != null) {
+                        visualManager.notifyGuild(target, "&cA guilda &f" + guild.getName() + " &cmarcou vocês como rivais.", null);
+                    }
+                    openDiplomacyForm(player, guild);
+                });
+            }
 
-        if (current != GuildRelationType.NEUTRAL) {
-            builder.button("§7Tornar Neutra\n§r§7Remover aliança ou rivalidade");
-            actions.add(() -> {
-                OperationResult<GuildRelationType> res = guildManager.setNeutral(player.getUniqueId(), target.getId());
-                visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                openDiplomacyForm(player, guild);
-            });
+            if (current != GuildRelationType.NEUTRAL) {
+                builder.button("§7Tornar Neutra\n§r§7Remover aliança ou rivalidade");
+                actions.add(() -> {
+                    OperationResult<GuildRelationType> res = guildManager.setNeutral(player.getUniqueId(), target.getId());
+                    visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
+                    openDiplomacyForm(player, guild);
+                });
+            }
         }
 
         builder.button("§7Voltar");
@@ -759,9 +813,29 @@ public final class BedrockForms {
             actions.add(() -> openLeaderSetFunctionForm(player, guild, target));
         }
 
-        if (actorRole.canManageRoles() && !isSelf) {
-            if (target.getRole() == GuildRole.MEMBER) {
-                builder.button("§bPromover para Oficial");
+        if (actorRole.canManageRoles()) {
+            if (!isSelf) {
+                if (target.getRole() == GuildRole.MEMBER) {
+                    builder.button("§bPromover para Oficial");
+                    actions.add(() -> {
+                        OperationResult<GuildMember> res = guildManager.setMemberRole(
+                                player.getUniqueId(), target.getUuid(), GuildRole.OFFICER);
+                        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                        openMembersForm(player, guild);
+                    });
+                } else if (target.getRole() == GuildRole.OFFICER) {
+                    builder.button("§6Promover para Líder");
+                    actions.add(() -> {
+                        OperationResult<GuildMember> res = guildManager.setMemberRole(
+                                player.getUniqueId(), target.getUuid(), GuildRole.LEADER);
+                        visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                        openMembersForm(player, guild);
+                    });
+                }
+            }
+
+            if (target.getRole() == GuildRole.LEADER) {
+                builder.button("§eRebaixar para Oficial");
                 actions.add(() -> {
                     OperationResult<GuildMember> res = guildManager.setMemberRole(
                             player.getUniqueId(), target.getUuid(), GuildRole.OFFICER);
@@ -778,8 +852,18 @@ public final class BedrockForms {
                 });
             }
 
-            builder.button("§6Transferir Liderança\n§r§7Passar o cargo de Líder");
-            actions.add(() -> openConfirmTransferForm(player, guild, target));
+            if (!isSelf) {
+                builder.button("§6Transferir Liderança\n§r§7Passar o cargo de Líder");
+                actions.add(() -> openConfirmTransferForm(player, guild, target));
+            }
+        } else if (actorRole == GuildRole.OFFICER && isSelf) {
+            builder.button("§eRebaixar para Membro");
+            actions.add(() -> {
+                OperationResult<GuildMember> res = guildManager.setMemberRole(
+                        player.getUniqueId(), target.getUuid(), GuildRole.MEMBER);
+                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                openMembersForm(player, guild);
+            });
         }
 
         if (actorRole.canKick(target.getRole()) && !isSelf) {
@@ -810,7 +894,7 @@ public final class BedrockForms {
                     if (response.clickedFirst()) {
                         OperationResult<GuildMember> res = guildManager.kickMember(player.getUniqueId(), target.getUuid());
                         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                        if (res.success()) {
+                        if (res.success() && res.value() != null) {
                             Player kickedOnline = Bukkit.getPlayer(target.getUuid());
                             if (kickedOnline != null) {
                                 visualManager.send(kickedOnline, "&cVocê foi expulso da guilda &f" + guild.getName() + "&c.");
@@ -834,7 +918,7 @@ public final class BedrockForms {
                     if (response.clickedFirst()) {
                         OperationResult<GuildMember> res = guildManager.transferLeadership(player.getUniqueId(), target.getUuid());
                         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                        if (res.success()) {
+                        if (res.success() && res.value() != null) {
                             visualManager.notifyGuild(guild,
                                     "&6" + target.getLastKnownName() + " &eagora é o novo Líder da guilda!",
                                     player.getUniqueId());
@@ -877,7 +961,7 @@ public final class BedrockForms {
                     if (response.clickedFirst()) {
                         OperationResult<Guild> res = guildManager.disbandGuild(player.getUniqueId());
                         visualManager.send(player, (res.success() ? "&e" : "&c") + res.message());
-                        if (res.success()) {
+                        if (res.success() && guildManager.getGuildById(guild.getId()).isEmpty()) {
                             visualManager.notifyGuild(guild,
                                     "&cA guilda &f" + guild.getName() + " &cfoi desfeita pelo líder.",
                                     player.getUniqueId());
@@ -905,8 +989,9 @@ public final class BedrockForms {
 
         builder.content("§7Toque em uma guilda para ver os detalhes:");
         for (Guild g : guilds) {
-            builder.button(g.getColor().getSectionCode() + "[" + g.getTag() + "] §f" + g.getName()
-                    + "\n§r§7" + g.getMemberCount() + " membro(s)");
+            builder.button(g.getColor().getSectionCode() + "[" + g.getTag() + "] §7(" + g.getType().getTag() + ") §f" + g.getName()
+                    + "\n§r§7" + g.getMemberCount() + " membro(s) | " + (g.isOpen() ? "§aAberta" : "§cFechada")
+                    + (guildManager.isInWar(g.getId()) ? " §8| §4§lEm Guerra" : ""));
         }
         builder.button("§7Voltar");
 
@@ -927,6 +1012,9 @@ public final class BedrockForms {
         StringBuilder sb = new StringBuilder();
         sb.append("§7Nome: §f").append(guild.getName()).append("\n");
         sb.append("§7Tag: §8[").append(guild.getColor().getSectionCode()).append(guild.getTag()).append("§8]\n");
+        sb.append("§7Tipo: §f").append(guild.getType().getDisplayName()).append(" (").append(guild.getType().getTag()).append(")\n");
+        sb.append("§7Status: ").append(guild.isOfficial() ? "§aOficial" : "§eEm Formação").append("\n");
+        sb.append("§7Entrada: ").append(guild.isOpen() ? "§aAberta" : "§cFechada").append("\n");
         sb.append("§7Líder: §f").append(leaderName).append("\n");
         if (guild.hasBanner()) {
             sb.append("§7Bandeira: §f").append(BannerSerializer.describe(guild.getBannerData())).append("\n");
@@ -938,6 +1026,10 @@ public final class BedrockForms {
         List<Guild> rivals = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.RIVAL);
         if (!rivals.isEmpty()) {
             sb.append("§cRivais: ").append(String.join("§7, ", rivals.stream().map(g -> "§c[" + g.getTag() + "]").toList())).append("\n");
+        }
+        List<Guild> wars = guildManager.getRelatedGuilds(guild.getId(), GuildRelationType.WAR);
+        if (!wars.isEmpty()) {
+            sb.append("§4§lEm Guerra: ").append(String.join("§7, ", wars.stream().map(g -> "§4§l[" + g.getTag() + "]").toList())).append("\n");
         }
         sb.append("§7Membros (").append(guild.getMemberCount()).append("):\n");
 
@@ -952,14 +1044,111 @@ public final class BedrockForms {
             sb.append(")\n");
         }
 
-        SimpleForm form = SimpleForm.builder()
+        boolean canJoinOpen = guildManager.getGuildOf(player.getUniqueId()).isEmpty() && guild.isOpen();
+        SimpleForm.Builder formBuilder = SimpleForm.builder()
                 .title(guild.getColor().getSectionCode() + "[" + guild.getTag() + "] §f" + guild.getName())
-                .content(sb.toString())
-                .button("§7Voltar")
-                .validResultHandler(r -> runSync(() -> openGuildListForm(player)))
-                .build();
+                .content(sb.toString());
 
-        sendForm(player, form);
+        if (canJoinOpen) {
+            formBuilder.button("§a§lEntrar na Guilda\n§r§7Entrada aberta sem convite");
+        }
+        formBuilder.button("§7Voltar");
+
+        formBuilder.validResultHandler(r -> runSync(() -> {
+            if (canJoinOpen && r.clickedButtonId() == 0) {
+                OperationResult<Guild> res = guildManager.joinOpenGuild(player.getUniqueId(), player.getName(), guild.getId());
+                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                if (res.success()) {
+                    visualManager.notifyGuild(res.value(), "&f" + player.getName() + " &aentrou na guilda!", player.getUniqueId());
+                }
+            } else {
+                openGuildListForm(player);
+            }
+        }));
+
+        sendForm(player, formBuilder.build());
+    }
+
+    public void openVotesForm(Player player, Guild guild) {
+        List<GuildVote> votes = guildManager.getActiveVotes(guild.getId());
+        SimpleForm.Builder builder = SimpleForm.builder()
+                .title("§e§lVotações (" + votes.size() + ")");
+
+        if (votes.isEmpty()) {
+            builder.content("§7Nenhuma votação pendente no momento.");
+            builder.button("§7Voltar");
+            builder.validResultHandler(r -> runSync(() -> openMainMenu(player)));
+            sendForm(player, builder.build());
+            return;
+        }
+
+        builder.content("§7Toque em uma votação para registrar seu voto:");
+        for (GuildVote vote : votes) {
+            builder.button("§e#" + vote.getId() + " §f" + vote.getDescription()
+                    + "\n§r§a" + vote.getYesCount() + " SIM §8| §c" + vote.getNoCount() + " NÃO §8| §7" + vote.getTotalEligible() + " elegíveis");
+        }
+        builder.button("§7Voltar");
+
+        builder.validResultHandler(response -> runSync(() -> {
+            int idx = response.clickedButtonId();
+            if (idx >= 0 && idx < votes.size()) {
+                openVoteDecisionForm(player, guild, votes.get(idx));
+            } else {
+                openMainMenu(player);
+            }
+        }));
+
+        sendForm(player, builder.build());
+    }
+
+    private void openVoteDecisionForm(Player player, Guild guild, GuildVote vote) {
+        boolean eligible = vote.isEligible(player.getUniqueId());
+        Boolean ownBallot = vote.getBallot(player.getUniqueId());
+        long minsLeft = Math.max(1L, (vote.getExpiresAt() - System.currentTimeMillis() + 59_999L) / 60_000L);
+
+        StringBuilder content = new StringBuilder();
+        content.append("§7Votação: §f#").append(vote.getId()).append("\n");
+        content.append("§7Proposta: §f").append(vote.getDescription()).append("\n");
+        content.append("§7Autor: §f").append(vote.getInitiatorName()).append("\n");
+        content.append("§7Cargo votante: §f").append(vote.getVoterRole().getDisplayName()).append("\n");
+        content.append("§aSIM: §f").append(vote.getYesCount())
+                .append(" §8| §cNÃO: §f").append(vote.getNoCount())
+                .append(" §8| §7Elegíveis: §f").append(vote.getTotalEligible()).append("\n");
+        content.append("§7Expira em: §f~").append(minsLeft).append(" min");
+        if (ownBallot != null) {
+            content.append("\n§7Seu voto atual: ").append(Boolean.TRUE.equals(ownBallot) ? "§aSIM" : "§cNÃO");
+        }
+
+        SimpleForm.Builder builder = SimpleForm.builder()
+                .title("§eVotação #" + vote.getId())
+                .content(content.toString());
+
+        List<Runnable> actions = new ArrayList<>();
+        if (eligible) {
+            builder.button("§a§lAprovar (SIM)");
+            actions.add(() -> {
+                OperationResult<GuildVote> res = guildManager.castVote(player.getUniqueId(), vote.getId(), true);
+                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                openVotesForm(player, guild);
+            });
+            builder.button("§c§lRecusar (NÃO)");
+            actions.add(() -> {
+                OperationResult<GuildVote> res = guildManager.castVote(player.getUniqueId(), vote.getId(), false);
+                visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
+                openVotesForm(player, guild);
+            });
+        }
+        builder.button("§7Voltar");
+        actions.add(() -> openVotesForm(player, guild));
+
+        builder.validResultHandler(response -> runSync(() -> {
+            int idx = response.clickedButtonId();
+            if (idx >= 0 && idx < actions.size()) {
+                actions.get(idx).run();
+            }
+        }));
+
+        sendForm(player, builder.build());
     }
 
     public void openFunctionsForm(Player player, Guild guild) {

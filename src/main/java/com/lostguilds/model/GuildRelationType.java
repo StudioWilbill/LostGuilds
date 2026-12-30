@@ -3,6 +3,7 @@ package com.lostguilds.model;
 public enum GuildRelationType {
     ALLY("Aliada", "&a", "§a"),
     RIVAL("Rival", "&c", "§c"),
+    WAR("Em Guerra", "&4&l", "§4§l"),
     NEUTRAL("Neutra", "&7", "§7");
 
     private final String displayName;

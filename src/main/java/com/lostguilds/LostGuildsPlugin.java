@@ -7,6 +7,7 @@ import com.lostguilds.command.GuildCommand;
 import com.lostguilds.function.GuildFunctionListener;
 import com.lostguilds.function.GuildFunctionService;
 import com.lostguilds.protection.BaseProtectionListener;
+import com.lostguilds.protection.WarDeathListener;
 import com.lostguilds.service.GuildManager;
 import com.lostguilds.service.GuildSettings;
 import com.lostguilds.storage.GuildStorage;
@@ -60,6 +61,69 @@ public final class LostGuildsPlugin extends JavaPlugin {
         guildManager.setOnMemberRemoved(chestManager::closeChestForPlayer);
         guildManager.setOnGuildDisbanded(chestManager::closeAndRemoveGuildChest);
         guildManager.setHasRemainingChestItems(chestManager::hasItems);
+        guildManager.setOnTypeChanged((guild, previousType, newType) -> {
+            if (!previousType.isOfficial() && newType.isOfficial()) {
+                visualManager.notifyGuild(guild,
+                        "&aSua guilda atingiu &f3 membros &ae agora é uma guilda &lOficial&a! Tipo: "
+                                + newType.getFormattedName() + "&a.",
+                        null);
+            } else {
+                visualManager.notifyGuild(guild,
+                        "&eA estrutura da guilda mudou de " + previousType.getFormattedName()
+                                + " &epara " + newType.getFormattedName() + "&e!",
+                        null);
+            }
+            if (newType == com.lostguilds.model.GuildType.ANARQUIA) {
+                visualManager.notifyGuild(guild,
+                        "&ePor estar em &lAnarquia&e, a guilda foi aberta automaticamente para novos membros!",
+                        null);
+            }
+        });
+        guildManager.setOnVoteOpened(vote -> guildManager.getGuildById(vote.getGuildId()).ifPresent(guild -> {
+            String msg = "&e[Votação #" + vote.getId() + "] &f" + vote.getInitiatorName()
+                    + " &epropôs: &f" + vote.getDescription()
+                    + " &7(" + vote.getYesCount() + "/" + vote.getTotalEligible() + "). "
+                    + "Use &f/g votar " + vote.getId() + " <sim|nao> &7ou &f/g votacoes&7.";
+            for (var uuid : vote.getEligibleVoters()) {
+                if (uuid.equals(vote.getInitiatorUuid())) {
+                    continue;
+                }
+                org.bukkit.entity.Player p = Bukkit.getPlayer(uuid);
+                if (p != null && p.isOnline()) {
+                    visualManager.send(p, msg);
+                }
+            }
+        }));
+        guildManager.setOnVoteConcluded((guild, vote, approved, reason) -> {
+            String msg = approved
+                    ? "&a[Votação #" + vote.getId() + " APROVADA] &f" + vote.getDescription() + " &7(" + reason + ")"
+                    : "&c[Votação #" + vote.getId() + " REJEITADA] &f" + vote.getDescription() + " &7(" + reason + ")";
+            visualManager.notifyGuild(guild, msg, null);
+        });
+        guildManager.setOnWarDeclared((a, b) -> {
+            if (getConfig().getBoolean("sgg.war.announce-global", true)) {
+                Bukkit.broadcast(visualManager.colorize(visualManager.getMessagePrefix()
+                        + "&4&lGUERRA! &cAs guildas &f[" + a.getTag() + "] " + a.getName()
+                        + " &ce &f[" + b.getTag() + "] " + b.getName() + " &centraram em guerra!"));
+            } else {
+                visualManager.notifyGuild(a, "&4&lGUERRA! &cSua guilda entrou em guerra contra &f[" + b.getTag() + "] " + b.getName() + "&c!", null);
+                visualManager.notifyGuild(b, "&4&lGUERRA! &cSua guilda entrou em guerra contra &f[" + a.getTag() + "] " + a.getName() + "&c!", null);
+            }
+        });
+        guildManager.setOnPeaceRequested((requester, target) -> visualManager.notifyGuild(target,
+                "&eA guilda &f[" + requester.getTag() + "] " + requester.getName()
+                        + " &esolicitou acordo de paz! Use &f/g paz " + requester.getTag() + " &epara aceitar.",
+                null));
+        guildManager.setOnPeaceSigned((a, b) -> {
+            if (getConfig().getBoolean("sgg.war.announce-global", true)) {
+                Bukkit.broadcast(visualManager.colorize(visualManager.getMessagePrefix()
+                        + "&a&lPAZ! &fAs guildas &e[" + a.getTag() + "] " + a.getName()
+                        + " &fe &e[" + b.getTag() + "] " + b.getName() + " &fassinaram acordo de paz e voltaram a ser Neutras!"));
+            } else {
+                visualManager.notifyGuild(a, "&a&lPAZ! &fAcordo de paz firmado com &e[" + b.getTag() + "] " + b.getName() + "&f!", null);
+                visualManager.notifyGuild(b, "&a&lPAZ! &fAcordo de paz firmado com &e[" + a.getTag() + "] " + a.getName() + "&f!", null);
+            }
+        });
 
         platformUI = new PlatformUI(this, guildManager, visualManager, chestManager);
 
@@ -73,6 +137,7 @@ public final class LostGuildsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new DeathChestListener(this, guildManager, visualManager), this);
         getServer().getPluginManager().registerEvents(bossBarManager, this);
         getServer().getPluginManager().registerEvents(new GuildFunctionListener(this, guildManager, functionService), this);
+        getServer().getPluginManager().registerEvents(new WarDeathListener(guildManager), this);
 
         GuildCommand guildCommand = new GuildCommand(this, guildManager, visualManager, platformUI);
         PluginCommand cmd = getCommand("guild");
@@ -111,6 +176,7 @@ public final class LostGuildsPlugin extends JavaPlugin {
 
         visualManager.refreshAllOnline();
         functionService.start();
+        getServer().getScheduler().runTaskTimer(this, guildManager::expireVotes, 600L, 600L);
         getLogger().info("LostGuilds ativado com sucesso (" + guildManager.getAllGuilds().size() + " guildas carregadas).");
     }
 
@@ -161,7 +227,14 @@ public final class LostGuildsPlugin extends JavaPlugin {
                 getConfig().getBoolean("base-protection.enabled", true),
                 getConfig().getInt("base-protection.radius", 100),
                 getConfig().getBoolean("base-protection.prevent-overlapping-homes", true),
-                getConfig().getInt("guild-functions.cooldown-after-approval-seconds", 0)
+                getConfig().getInt("guild-functions.cooldown-after-approval-seconds", 0),
+                getConfig().getBoolean("sgg.voting.enabled", true),
+                getConfig().getInt("sgg.voting.expiration-minutes", 30),
+                getConfig().getBoolean("sgg.voting.require-vote-for-leader-actions", true),
+                getConfig().getBoolean("sgg.voting.require-vote-for-officer-actions", true),
+                getConfig().getBoolean("sgg.war.enabled", true),
+                getConfig().getBoolean("sgg.war.announce-global", true),
+                getConfig().getBoolean("sgg.war.allow-war-on-allies", false)
         );
     }
 }

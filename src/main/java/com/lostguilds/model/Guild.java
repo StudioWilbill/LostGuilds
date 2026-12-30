@@ -16,20 +16,27 @@ public final class Guild {
     private GuildColor color;
     private String bannerData;
     private GuildHome home;
+    private boolean open;
     private final long createdAt;
     private final Map<UUID, GuildMember> members = new ConcurrentHashMap<>();
+    private volatile GuildType type = GuildType.EM_FORMACAO;
 
     public Guild(UUID id, String name, String tag, GuildColor color, long createdAt) {
-        this(id, name, tag, color, null, null, createdAt);
+        this(id, name, tag, color, null, null, false, createdAt);
     }
 
     public Guild(UUID id, String name, String tag, GuildColor color, String bannerData, GuildHome home, long createdAt) {
+        this(id, name, tag, color, bannerData, home, false, createdAt);
+    }
+
+    public Guild(UUID id, String name, String tag, GuildColor color, String bannerData, GuildHome home, boolean open, long createdAt) {
         this.id = id;
         this.name = name;
         this.tag = tag;
         this.color = color;
         this.bannerData = bannerData;
         this.home = home;
+        this.open = open;
         this.createdAt = createdAt;
     }
 
@@ -85,16 +92,51 @@ public final class Guild {
         return home != null;
     }
 
+    public boolean isOpen() {
+        return open;
+    }
+
+    public void setOpen(boolean open) {
+        this.open = open;
+    }
+
+    public GuildType getType() {
+        return type;
+    }
+
+    public boolean isOfficial() {
+        return type.isOfficial();
+    }
+
+    public GuildType recalculateType() {
+        int leaders = 0;
+        int officers = 0;
+        int regularMembers = 0;
+        for (GuildMember member : members.values()) {
+            switch (member.getRole()) {
+                case LEADER -> leaders++;
+                case OFFICER -> officers++;
+                case MEMBER -> regularMembers++;
+            }
+        }
+        GuildType updated = GuildType.classify(leaders, officers, regularMembers);
+        this.type = updated;
+        return updated;
+    }
+
     public long getCreatedAt() {
         return createdAt;
     }
 
     public void addMember(GuildMember member) {
         members.put(member.getUuid(), member);
+        recalculateType();
     }
 
     public GuildMember removeMember(UUID uuid) {
-        return members.remove(uuid);
+        GuildMember removed = members.remove(uuid);
+        recalculateType();
+        return removed;
     }
 
     public Optional<GuildMember> getMember(UUID uuid) {
@@ -118,6 +160,16 @@ public final class Guild {
 
     public int getMemberCount() {
         return members.size();
+    }
+
+    public int getLeaderCount() {
+        int count = 0;
+        for (GuildMember member : members.values()) {
+            if (member.getRole() == GuildRole.LEADER) {
+                count++;
+            }
+        }
+        return count;
     }
 
     public Optional<GuildMember> getLeader() {

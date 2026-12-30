@@ -23,12 +23,12 @@ guild:
     allow-shulker-boxes: true
 
 display:
-  # Exibir tag da guilda no chat (desative se usar EssentialsChat/LPC com PlaceholderAPI)
+  # Display tag da guilda no chat (desative se usar EssentialsChat/LPC com PlaceholderAPI)
   chat:
     enabled: true
-    # Formato do prefixo no chat. Variaveis: {color}, {tag}, {name}
-    # Exemplo com colchetes: "&8[{color}{tag}&8] "
-    prefix-format: "&8[{color}{tag}&8] "
+    # Formato do prefixo no chat. Variaveis: {color}, {tag}, {name}, {type}, {type_tag}, {type_color}
+    # Exemplo: "&8[{color}{tag}&8] &7({type_tag}) " -> [LG] (COM)
+    prefix-format: "&8[{color}{tag}&8] &7({type_tag}) "
 
   # Exibir tag da guilda acima da cabeca do jogador (Scoreboard Team)
   # OBS: FriendlyFire e sempre mantido ATIVADO (true) para nunca interferir no PvP.
@@ -42,8 +42,9 @@ display:
     prefix-format: "&8[{color}{tag}&8] "
 
   # Formato do chat interno da guilda (/gc)
+  # Variaveis: {role_color}, {role_prefix}, {role}, {function_part}, {function}, {function_color}, {tag}, {color}, {player}, {message}
   guild-chat:
-    format: "&8[&6Guilda&8] {role_color}{role_prefix}&f{player}&7: &f{message}"
+    format: "&8[{role_color}{role}&8] {function_part}&f{player}&7: &f{message}"
 
 # Prefixo usado nas mensagens do plugin
 messages:
@@ -92,3 +93,15 @@ guild-functions:
   alchemist-blaze-save-chance: 0.25
   blacksmith-anvil-discount: 0.20
   cooldown-after-approval-seconds: 0
+
+# Sistema Generico de Guildas (SGG - Fase 2)
+sgg:
+  voting:
+    enabled: true
+    expiration-minutes: 30
+    require-vote-for-leader-actions: true
+    require-vote-for-officer-actions: true
+  war:
+    enabled: true
+    announce-global: true
+    allow-war-on-allies: false

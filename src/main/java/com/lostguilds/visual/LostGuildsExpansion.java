@@ -75,6 +75,11 @@ public final class LostGuildsExpansion extends PlaceholderExpansion {
                     .filter(Guild::hasHome)
                     .map(g -> g.getHome().formatShort())
                     .orElse("");
+            case "type" -> guildOpt.map(g -> g.getType().getDisplayName()).orElse("");
+            case "type_tag" -> guildOpt.map(g -> g.getType().getTag()).orElse("");
+            case "official" -> guildOpt.map(g -> g.isOfficial() ? "true" : "false").orElse("false");
+            case "wars" -> guildOpt.map(g -> String.valueOf(guildManager.getWarCount(g.getId()))).orElse("0");
+            case "in_war" -> guildOpt.map(g -> guildManager.isInWar(g.getId()) ? "true" : "false").orElse("false");
             default -> null;
         };
     }
