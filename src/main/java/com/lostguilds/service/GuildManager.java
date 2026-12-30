@@ -1923,10 +1923,12 @@ public final class GuildManager {
                 } else {
                     guildEntry.getValue().remove(vote.getId());
                     voteIdToGuild.remove(vote.getId());
-                    try {
-                        storage.deleteVote(vote.getId());
-                    } catch (SQLException ignored) {
-                    }
+                    storage.submitWrite(() -> {
+                        try {
+                            storage.deleteVote(vote.getId());
+                        } catch (SQLException ignored) {
+                        }
+                    });
                 }
             }
         }
@@ -1949,10 +1951,12 @@ public final class GuildManager {
                 }
             }
             vote.syncEligibleVoters(currentEligible);
-            try {
-                storage.syncVoteEligibleAndBallots(vote);
-            } catch (SQLException ignored) {
-            }
+            storage.submitWrite(() -> {
+                try {
+                    storage.syncVoteEligibleAndBallots(vote);
+                } catch (SQLException ignored) {
+                }
+            });
             if (vote.isApproved()) {
                 concludeVote(guild, vote, true, "Maioria atingida após atualização de membros");
             } else if (vote.isRejected()) {
@@ -1967,10 +1971,12 @@ public final class GuildManager {
             guildVotes.remove(vote.getId());
         }
         voteIdToGuild.remove(vote.getId());
-        try {
-            storage.deleteVote(vote.getId());
-        } catch (SQLException ignored) {
-        }
+        storage.submitWrite(() -> {
+            try {
+                storage.deleteVote(vote.getId());
+            } catch (SQLException ignored) {
+            }
+        });
 
         if (approved) {
             executeApprovedVote(guild, vote);
@@ -2089,10 +2095,12 @@ public final class GuildManager {
         getGuildOf(playerUuid).flatMap(g -> g.getMember(playerUuid)).ifPresent(member -> {
             if (!member.getLastKnownName().equals(name)) {
                 member.setLastKnownName(name);
-                try {
-                    storage.updateMemberName(playerUuid, name);
-                } catch (SQLException ignored) {
-                }
+                storage.submitWrite(() -> {
+                    try {
+                        storage.updateMemberName(playerUuid, name);
+                    } catch (SQLException ignored) {
+                    }
+                });
             }
         });
     }

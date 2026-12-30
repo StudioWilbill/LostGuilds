@@ -23,10 +23,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public final class GuildStorage {
     private final String jdbcUrl;
     private Connection connection;
+    private final ExecutorService writeExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "LostGuilds-SQLite-Writer");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public GuildStorage(File databaseFile) {
         File parent = databaseFile.getParentFile();
@@ -143,7 +152,26 @@ public final class GuildStorage {
         }
     }
 
+    public CompletableFuture<Void> submitWrite(Runnable task) {
+        if (writeExecutor.isShutdown()) {
+            task.run();
+            return CompletableFuture.completedFuture(null);
+        }
+        return CompletableFuture.runAsync(task, writeExecutor);
+    }
+
+    public void flushWrites() {
+        if (writeExecutor.isShutdown()) {
+            return;
+        }
+        try {
+            writeExecutor.submit(() -> {}).get(10, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        }
+    }
+
     public synchronized List<Guild> loadAll() throws SQLException {
+        flushWrites();
         Map<UUID, Guild> guilds = new HashMap<>();
         try (Statement stmt = connection.createStatement();
              ResultSet rs = stmt.executeQuery(
@@ -676,6 +704,15 @@ public final class GuildStorage {
     }
 
     public synchronized void close() {
+        writeExecutor.shutdown();
+        try {
+            if (!writeExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
+                writeExecutor.shutdownNow();
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            writeExecutor.shutdownNow();
+        }
         if (connection != null) {
             try {
                 connection.close();

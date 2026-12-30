@@ -144,11 +144,13 @@ public final class GuildChestManager implements Listener {
             }
         }
         pendingSaves.remove(guildId);
-        try {
-            storage.deleteChestContents(guildId);
-        } catch (SQLException ex) {
-            plugin.getLogger().log(Level.WARNING, "Erro ao limpar bau da guilda " + guildId, ex);
-        }
+        storage.submitWrite(() -> {
+            try {
+                storage.deleteChestContents(guildId);
+            } catch (SQLException ex) {
+                plugin.getLogger().log(Level.WARNING, "Erro ao limpar bau da guilda " + guildId, ex);
+            }
+        });
     }
 
     public void saveAllAndClose() {
@@ -159,7 +161,7 @@ public final class GuildChestManager implements Listener {
             for (HumanEntity viewer : viewers) {
                 viewer.closeInventory();
             }
-            saveChestNow(guildId);
+            saveChestSync(guildId);
         }
         loadedChests.clear();
         pendingSaves.clear();
@@ -202,15 +204,39 @@ public final class GuildChestManager implements Listener {
     }
 
     private void saveChestNow(UUID guildId) {
+        saveChest(guildId, true);
+    }
+
+    private void saveChestSync(UUID guildId) {
+        saveChest(guildId, false);
+    }
+
+    private void saveChest(UUID guildId, boolean async) {
         Inventory chest = loadedChests.get(guildId);
         if (chest == null) {
             return;
         }
+        final byte[] serialized;
         try {
-            byte[] serialized = ItemStack.serializeItemsAsBytes(chest.getContents());
-            storage.saveChestContents(guildId, serialized);
+            serialized = ItemStack.serializeItemsAsBytes(chest.getContents());
         } catch (Exception ex) {
-            plugin.getLogger().log(Level.SEVERE, "Falha ao salvar bau da guilda " + guildId, ex);
+            plugin.getLogger().log(Level.SEVERE, "Falha ao serializar bau da guilda " + guildId, ex);
+            return;
+        }
+        if (async) {
+            storage.submitWrite(() -> {
+                try {
+                    storage.saveChestContents(guildId, serialized);
+                } catch (Exception ex) {
+                    plugin.getLogger().log(Level.SEVERE, "Falha ao salvar bau da guilda " + guildId, ex);
+                }
+            });
+        } else {
+            try {
+                storage.saveChestContents(guildId, serialized);
+            } catch (Exception ex) {
+                plugin.getLogger().log(Level.SEVERE, "Falha ao salvar bau da guilda " + guildId, ex);
+            }
         }
     }
 

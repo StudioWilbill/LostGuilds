@@ -6,6 +6,7 @@ import com.lostguilds.model.GuildHome;
 import com.lostguilds.service.GuildManager;
 import com.lostguilds.visual.VisualManager;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -37,6 +38,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class DeathChestListener implements Listener {
@@ -179,27 +181,71 @@ public final class DeathChestListener implements Listener {
             return;
         }
 
-        ensureChunkLoaded(world, home.x(), home.z());
-
         int searchRadius = Math.max(1, plugin.getConfig().getInt("death-chest.search-radius", 15));
         int heightRange = Math.max(0, plugin.getConfig().getInt("death-chest.search-height-range", 6));
 
+        List<CompletableFuture<Chunk>> pendingChunks = collectUnloadedChunks(player.getUniqueId(), world, home, searchRadius);
+        if (pendingChunks.isEmpty()) {
+            List<ItemStack> overflow = storeInDeathChest(player, guild, world, home, searchRadius, heightRange, itemsToStore);
+            if (overflow == null) {
+                handlePlacementFailure(player, event);
+                return;
+            }
+            event.getDrops().clear();
+            if (!overflow.isEmpty()) {
+                event.getDrops().addAll(overflow);
+            }
+            return;
+        }
+
+        // Chunks unloaded: clear drops now and load chunks asynchronously off the main thread
+        event.getDrops().clear();
+        Location deathLocation = player.getLocation().clone();
+        CompletableFuture.allOf(pendingChunks.toArray(CompletableFuture[]::new)).whenComplete((ignored, err) ->
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (err != null) {
+                        dropItemsAtFallback(player, deathLocation, itemsToStore);
+                        return;
+                    }
+                    List<ItemStack> overflow = storeInDeathChest(player, guild, world, home, searchRadius, heightRange, itemsToStore);
+                    if (overflow == null) {
+                        dropItemsAtFallback(player, deathLocation, itemsToStore);
+                        return;
+                    }
+                    if (!overflow.isEmpty()) {
+                        for (ItemStack item : overflow) {
+                            deathLocation.getWorld().dropItemNaturally(deathLocation, item);
+                        }
+                    }
+                })
+        );
+    }
+
+    /**
+     * Returns null if no chest could be reused or placed; otherwise returns overflow items (usually empty).
+     */
+    private List<ItemStack> storeInDeathChest(
+            Player player,
+            Guild guild,
+            World world,
+            GuildHome home,
+            int searchRadius,
+            int heightRange,
+            List<ItemStack> itemsToStore
+    ) {
         Optional<org.bukkit.block.Chest> existingChestOpt = findExistingDeathChest(player.getUniqueId(), world, home, searchRadius, heightRange);
         if (existingChestOpt.isPresent()) {
             org.bukkit.block.Chest existingChest = existingChestOpt.get();
             Inventory chestInventory = existingChest.getInventory();
             Map<Integer, ItemStack> overflow = chestInventory.addItem(itemsToStore.toArray(ItemStack[]::new));
 
-            event.getDrops().clear();
-            if (!overflow.isEmpty()) {
-                event.getDrops().addAll(overflow.values());
-            }
-
             Block anchor = existingChest.getBlock();
             lastDeathChestLocation.put(player.getUniqueId(), anchor.getLocation());
-            visualManager.send(player, "&aSeus itens foram guardados no seu baú de recuperação existente em &fX: "
-                    + anchor.getX() + ", Y: " + anchor.getY() + ", Z: " + anchor.getZ()
-                    + " (" + world.getName() + ")&a.");
+            if (player.isOnline()) {
+                visualManager.send(player, "&aSeus itens foram guardados no seu baú de recuperação existente em &fX: "
+                        + anchor.getX() + ", Y: " + anchor.getY() + ", Z: " + anchor.getZ()
+                        + " (" + world.getName() + ")&a.");
+            }
 
             if (plugin.getConfig().getBoolean("death-chest.notify-guild", true)) {
                 visualManager.notifyGuild(
@@ -209,7 +255,7 @@ public final class DeathChestListener implements Listener {
                         player.getUniqueId()
                 );
             }
-            return;
+            return new ArrayList<>(overflow.values());
         }
 
         Optional<ChestPlacement> placementOpt = findDoubleChestSpot(world, home, searchRadius, heightRange);
@@ -218,8 +264,7 @@ public final class DeathChestListener implements Listener {
         }
 
         if (placementOpt.isEmpty()) {
-            handlePlacementFailure(player, event);
-            return;
+            return null;
         }
 
         ChestPlacement placement = placementOpt.get();
@@ -234,15 +279,12 @@ public final class DeathChestListener implements Listener {
                 + ", DoubleChestInventory: " + (chestInventory instanceof DoubleChestInventory) + ").");
         Map<Integer, ItemStack> overflow = chestInventory.addItem(itemsToStore.toArray(ItemStack[]::new));
 
-        event.getDrops().clear();
-        if (!overflow.isEmpty()) {
-            event.getDrops().addAll(overflow.values());
-        }
-
         Block anchor = placement.first();
-        visualManager.send(player, "&aSeu baú de recuperação foi criado na base em &fX: "
-                + anchor.getX() + ", Y: " + anchor.getY() + ", Z: " + anchor.getZ()
-                + " (" + world.getName() + ")&a.");
+        if (player.isOnline()) {
+            visualManager.send(player, "&aSeu baú de recuperação foi criado na base em &fX: "
+                    + anchor.getX() + ", Y: " + anchor.getY() + ", Z: " + anchor.getZ()
+                    + " (" + world.getName() + ")&a.");
+        }
 
         if (plugin.getConfig().getBoolean("death-chest.notify-guild", true)) {
             visualManager.notifyGuild(
@@ -251,6 +293,54 @@ public final class DeathChestListener implements Listener {
                             + anchor.getX() + ", " + anchor.getY() + ", " + anchor.getZ() + "&e).",
                     player.getUniqueId()
             );
+        }
+        return new ArrayList<>(overflow.values());
+    }
+
+    private void dropItemsAtFallback(Player player, Location deathLocation, List<ItemStack> itemsToStore) {
+        if (plugin.getConfig().getBoolean("death-chest.fallback-to-normal-drop", true)) {
+            if (deathLocation.getWorld() != null) {
+                for (ItemStack item : itemsToStore) {
+                    deathLocation.getWorld().dropItemNaturally(deathLocation, item);
+                }
+            }
+            if (player.isOnline()) {
+                visualManager.send(player, "&eNão foi encontrado espaço livre na base para o baú de recuperação. Seus itens foram dropados no local da morte.");
+            }
+        } else if (player.isOnline()) {
+            visualManager.send(player, "&cNão foi encontrado espaço livre na base para o baú de recuperação.");
+        }
+    }
+
+    private List<CompletableFuture<Chunk>> collectUnloadedChunks(UUID playerUuid, World world, GuildHome home, int searchRadius) {
+        Set<Long> seen = new java.util.HashSet<>();
+        List<CompletableFuture<Chunk>> pending = new ArrayList<>();
+
+        int minChunkX = (home.x() - searchRadius - 1) >> 4;
+        int maxChunkX = (home.x() + searchRadius + 1) >> 4;
+        int minChunkZ = (home.z() - searchRadius - 1) >> 4;
+        int maxChunkZ = (home.z() + searchRadius + 1) >> 4;
+
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                enqueueChunkIfUnloaded(world, cx, cz, seen, pending);
+            }
+        }
+
+        Location cached = lastDeathChestLocation.get(playerUuid);
+        if (cached != null && cached.getWorld() != null && cached.getWorld().equals(world)) {
+            enqueueChunkIfUnloaded(world, cached.getBlockX() >> 4, cached.getBlockZ() >> 4, seen, pending);
+        }
+        return pending;
+    }
+
+    private void enqueueChunkIfUnloaded(World world, int cx, int cz, Set<Long> seen, List<CompletableFuture<Chunk>> pending) {
+        long key = (((long) cx) << 32) ^ (cz & 0xffffffffL);
+        if (!seen.add(key)) {
+            return;
+        }
+        if (!world.isChunkLoaded(cx, cz)) {
+            pending.add(world.getChunkAtAsync(cx, cz));
         }
     }
 
@@ -267,7 +357,6 @@ public final class DeathChestListener implements Listener {
         String expectedOwner = ownerUuid.toString();
         Location cached = lastDeathChestLocation.get(ownerUuid);
         if (cached != null && cached.getWorld() != null && cached.getWorld().equals(world)) {
-            ensureChunkLoaded(world, cached.getBlockX(), cached.getBlockZ());
             Block cachedBlock = cached.getBlock();
             if (isOwnedDeathChest(cachedBlock, expectedOwner)) {
                 return Optional.of((org.bukkit.block.Chest) cachedBlock.getState());
@@ -348,7 +437,6 @@ public final class DeathChestListener implements Listener {
     private Optional<ChestPlacement> findHighestFallbackSpot(World world, GuildHome home) {
         int x = home.x();
         int z = home.z();
-        ensureChunkLoaded(world, x, z);
         int y = world.getHighestBlockYAt(x, z) + 1;
         return tryAtPosition(world, x, y, z);
     }
@@ -357,9 +445,6 @@ public final class DeathChestListener implements Listener {
         if (y <= world.getMinHeight() || y >= world.getMaxHeight() - 1) {
             return Optional.empty();
         }
-        ensureChunkLoaded(world, x, z);
-        ensureChunkLoaded(world, x + 1, z);
-        ensureChunkLoaded(world, x, z + 1);
 
         Block first = world.getBlockAt(x, y, z);
 
@@ -480,14 +565,6 @@ public final class DeathChestListener implements Listener {
         }
         return plugin.getConfig().getBoolean("death-chest.allow-admin-bypass", false)
                 && player.hasPermission("lostguilds.admin");
-    }
-
-    private void ensureChunkLoaded(World world, int blockX, int blockZ) {
-        int chunkX = blockX >> 4;
-        int chunkZ = blockZ >> 4;
-        if (!world.isChunkLoaded(chunkX, chunkZ)) {
-            world.getChunkAt(chunkX, chunkZ).load();
-        }
     }
 
     private record ChestPlacement(Block first, Block second, BlockFace facing) {
