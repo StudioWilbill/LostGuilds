@@ -12,6 +12,7 @@
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
+\usepackage{amsmath}
 \usepackage[table]{xcolor}
 \usepackage{hyperref}
 
@@ -25,9 +26,15 @@
     urlcolor=primary
 }
 
+\newcommand{\guildicon}[2]{%
+    \IfFileExists{img/iconguilds.png}{\includegraphics[#1]{img/iconguilds.png}}{%
+        \IfFileExists{docs/img/iconguilds.png}{\includegraphics[#1]{docs/img/iconguilds.png}}{#2}%
+    }%
+}
+
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\IfFileExists{logo.png}{\includegraphics[height=0.8cm]{logo.png}}{\textbf{\color{primary}Lost Guilds} \textit{\small(logo.png)}}}
+\fancyhead[L]{\guildicon{height=0.8cm}{\textbf{\color{primary}Lost Guilds} \textit{\small(img/iconguilds.png)}}}
 \fancyhead[R]{\small\color{primary}LostGuilds --- SGG e cargos}
 \fancyfoot[C]{\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
@@ -50,16 +57,14 @@
     \vfill
 
     % Logo / placeholder para a capa
-    \IfFileExists{logo.png}{%
-        \includegraphics[width=0.35\textwidth]{logo.png}
-    }{%
+    \guildicon{width=0.35\textwidth}{%
         \framebox{\parbox{0.45\textwidth}{
             \centering
             \vspace{1.5cm}
             {\normalsize\textbf{\color{primary}[ LOGO / CAPA ]}}\\[0.2cm]
-            {\small Adicione o arquivo \texttt{logo.png}}
+            {\small Adicione o arquivo \texttt{img/iconguilds.png}}
             \vspace{1.5cm}
-        }}
+        }}%
     }
 
     \vfill
