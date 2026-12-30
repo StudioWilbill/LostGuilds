@@ -446,6 +446,7 @@ a {
 .zine-art-wrap--sage { background-color: #d6e2ce; }
 .zine-art-wrap--cream { background-color: #ede1c7; }
 .zine-art-wrap--rose { background-color: #e6cbc2; }
+.zine-art-wrap--lavender { background-color: #d9d7e5; }
 
 .zine-art {
   width: 100%;
@@ -502,6 +503,35 @@ a {
   font-size: 0.8rem;
   font-weight: 700;
   color: #2c2925;
+}
+
+.zine-card--wide {
+  grid-column: 1 / -1;
+  grid-template-columns: 310px minmax(0, 1fr);
+}
+
+.zine-card--wide .zine-art-wrap {
+  width: 310px;
+  min-height: 310px;
+}
+
+.roles-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  font-size: 0.84rem;
+  color: var(--text-dark-muted);
+}
+
+.roles-mini-grid li {
+  line-height: 1.4;
+}
+
+.roles-mini-grid strong {
+  color: var(--ink);
 }
 
 /* ==========================================================================
@@ -797,12 +827,15 @@ a {
    ========================================================================== */
 
 @media (max-width: 1080px) {
-  .zine-card {
+  .zine-card,
+  .zine-card--wide {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .zine-art-wrap {
+  .zine-art-wrap,
+  .zine-card--wide .zine-art-wrap {
     width: 100%;
+    min-height: 0;
     aspect-ratio: 1 / 1;
     border-right: 0;
     border-bottom: 3px solid var(--ink);
@@ -897,6 +930,10 @@ a {
   }
 
   .zine-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .roles-mini-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
