@@ -4,11 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Lost Guilds | Plugin de guildas para Paper, Geyser e Floodgate</title>
-  <meta name="description" content="O Lost Guilds junta jogadores de Java e Bedrock na mesma guilda em servidores Paper 1.21+, com menus nativos, base protegida e baú de espólio.">
+  <meta name="description" content="O Lost Guilds junta jogadores de Java e Bedrock na mesma guilda em servidores Paper 1.21+, com menus nativos, base protegida, votações e baú de espólio.">
   <link rel="icon" type="image/png" href="img/iconguilds.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Noto+Sans:wght@400;600;700;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -16,17 +17,17 @@
 
   <header class="site-header">
     <div class="container nav-inner">
-      <a class="brand-link" href="#sobre" aria-label="Lost Guilds: início">
+      <a class="brand-link" href="#apresentacao" data-tab-target="apresentacao" aria-label="Lost Guilds: início">
         <img class="brand-crest" src="img/iconguilds.png" width="38" height="38" alt="Brasão pixelado do Lost Guilds">
         <span class="brand-wordmark">LOST GUILDS</span>
         <span class="brand-version">v1.2.0</span>
       </a>
 
-      <nav aria-label="Navegação principal">
+      <nav aria-label="Atalhos da apresentação">
         <ul class="nav-links" data-nav-links id="menu-principal">
-          <li><a href="#recursos">Recursos</a></li>
-          <li><a href="#comandos">Comandos</a></li>
-          <li><a href="#instalacao">Instalação</a></li>
+          <li><a href="#recursos" data-section-jump="recursos">Recursos</a></li>
+          <li><a href="#comandos" data-section-jump="comandos">Comandos</a></li>
+          <li><a href="#instalacao" data-section-jump="instalacao">Instalação</a></li>
         </ul>
       </nav>
 
@@ -41,328 +42,574 @@
     </div>
   </header>
 
+  <!-- Barra de Abas em destaque logo abaixo do topo -->
+  <div class="tabs-rail">
+    <div class="container">
+      <div class="tabs-bar" role="tablist" aria-label="Seções principais do site">
+        <button
+          class="tab-trigger"
+          type="button"
+          role="tab"
+          id="tab-apresentacao"
+          aria-selected="true"
+          aria-controls="painel-apresentacao"
+          data-tab-target="apresentacao"
+        >
+          <span class="tab-label-group">
+            <span class="tab-title">Apresentação</span>
+            <span class="tab-hint">Para quem vai jogar e instalar</span>
+          </span>
+          <span class="tab-badge tab-badge--play">Visão geral</span>
+        </button>
+
+        <button
+          class="tab-trigger"
+          type="button"
+          role="tab"
+          id="tab-atualizacoes"
+          aria-selected="false"
+          aria-controls="painel-atualizacoes"
+          data-tab-target="atualizacoes"
+          tabindex="-1"
+        >
+          <span class="tab-label-group">
+            <span class="tab-title">Atualizações</span>
+            <span class="tab-hint">O que mudou em cada versão</span>
+          </span>
+          <span class="tab-badge tab-badge--new">Novo v1.2.0</span>
+        </button>
+
+        <button
+          class="tab-trigger"
+          type="button"
+          role="tab"
+          id="tab-documentacao"
+          aria-selected="false"
+          aria-controls="painel-documentacao"
+          data-tab-target="documentacao"
+          tabindex="-1"
+        >
+          <span class="tab-label-group">
+            <span class="tab-title">Documentação</span>
+            <span class="tab-hint">Regras técnicas do SGG e cargos</span>
+          </span>
+          <span class="tab-badge tab-badge--tech">sgg.tex</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <main id="conteudo">
-    <!-- Hero assimétrico próprio do Lost Guilds -->
-    <section class="hero-section" id="sobre">
-      <div class="container hero-grid">
-        <div>
-          <p class="hero-compat">Paper 1.21+ | Geyser e Floodgate (Java e Bedrock)</p>
+    <!-- ====================================================================
+         ABA 1: APRESENTAÇÃO (Visão limpa para quem joga e baixa rápido)
+         ==================================================================== -->
+    <div id="painel-apresentacao" role="tabpanel" aria-labelledby="tab-apresentacao">
+      <section class="hero-section" id="sobre">
+        <div class="container hero-grid">
+          <div>
+            <p class="hero-compat">Paper 1.21+ | Geyser e Floodgate (Java e Bedrock)</p>
 
-          <div class="hero-title-row">
-            <img class="hero-crest" src="img/iconguilds.png" width="72" height="72" alt="Logo do plugin Lost Guilds">
-            <h1 class="hero-title">LOST GUILDS</h1>
-          </div>
-
-          <p class="hero-lead">Guildas para quem joga no PC e no celular no mesmo servidor.</p>
-          <p class="hero-body">
-            O Lost Guilds junta jogadores de Java e Bedrock na mesma guilda. Quem entra pelo PC usa menu de baú clicável, e quem joga no celular recebe os formulários nativos do Floodgate. O plugin protege o terreno da base, organiza votações por maioria, dispara guerra automática entre rivais e guarda o inventário de quem morre num baú trancado na base.
-          </p>
-
-          <div class="hero-cta-row">
-            <a class="btn btn--primary" href="https://github.com/StudioWilbill/LostGuilds/releases/latest" target="_blank" rel="noopener noreferrer">
-              Baixar LostGuilds.jar
-            </a>
-            <a class="btn btn--secondary" href="https://github.com/StudioWilbill/LostGuilds" target="_blank" rel="noopener noreferrer">
-              Ver código no GitHub
-            </a>
-          </div>
-
-          <ul class="hero-facts">
-            <li><span class="fact-square" aria-hidden="true"></span>Salvo em SQLite (guilds.db)</li>
-            <li><span class="fact-square" aria-hidden="true"></span>Compatível com PlaceholderAPI</li>
-            <li><span class="fact-square" aria-hidden="true"></span>Código aberto</li>
-          </ul>
-        </div>
-
-        <div class="hero-art-col">
-          <img
-            class="hero-art-img"
-            src="img/hero-diorama.jpg"
-            width="500"
-            height="500"
-            alt="Ilustração cartoon do Junio com espada de diamante no ombro ao lado do Luis segurando a bandeira vermelha da guilda"
-          >
-        </div>
-      </div>
-    </section>
-
-    <!-- Vitrine editorial em pergaminho 2x2 -->
-    <section class="showcase-section" id="recursos">
-      <div class="container">
-        <div class="section-header-inline">
-          <h2 class="section-title-dark">O que o plugin faz</h2>
-          <p class="section-sub-dark">
-            Tudo pensado para o survival em grupo, da proteção de base às votações internas da guilda.
-          </p>
-        </div>
-
-        <div class="zine-grid">
-          <article class="zine-card">
-            <div class="zine-art-wrap zine-art-wrap--sky">
-              <img
-                class="zine-art"
-                src="img/card-crossplay.jpg"
-                width="480"
-                height="480"
-                loading="lazy"
-                alt="Junio jogando no computador e Luis no celular frente a frente com expressão séria"
-              >
+            <div class="hero-title-row">
+              <img class="hero-crest" src="img/iconguilds.png" width="72" height="72" alt="Logo do plugin Lost Guilds">
+              <h1 class="hero-title">LOST GUILDS</h1>
             </div>
-            <div class="zine-body">
-              <p class="zine-kicker">Interface e tags</p>
-              <h3 class="zine-title">Menus nativos em cada tela</h3>
-              <p class="zine-desc">
-                O comando <code>/g</code> abre um baú clicável no Java e formulários com botões do Floodgate no celular. A tag da guilda tem 12 opções de cor e aparece no chat, na lista do TAB e acima da cabeça do jogador.
-              </p>
-              <div class="zine-spec">Java Edition + Bedrock (Floodgate)</div>
-            </div>
-          </article>
 
-          <article class="zine-card">
-            <div class="zine-art-wrap zine-art-wrap--sage">
-              <img
-                class="zine-art"
-                src="img/card-base.jpg"
-                width="480"
-                height="480"
-                loading="lazy"
-                alt="Junio fincando a bandeira xadrez da guilda em um bloco de grama com expressão protetora"
-              >
-            </div>
-            <div class="zine-body">
-              <p class="zine-kicker">Território</p>
-              <h3 class="zine-title">Base protegida e bandeira no tear</h3>
-              <p class="zine-desc">
-                Protege um raio de 100 blocos contra quebra, fogo, explosões, pistões na borda, fluidos, dispensers, pisoteio de plantações, invasão de baús e dano em animais ou aldeões. Também salva qualquer bandeira feita no tear, e o <code>/g home</code> mostra só as coordenadas no chat para manter a caminhada no survival.
-              </p>
-              <div class="zine-spec">Raio de 100 blocos configurável</div>
-            </div>
-          </article>
+            <p class="hero-lead">Guildas para quem joga no PC e no celular no mesmo servidor.</p>
+            <p class="hero-body">
+              O Lost Guilds junta jogadores de Java e Bedrock na mesma guilda. Quem entra pelo PC usa menu de baú clicável, e quem joga no celular recebe os formulários nativos do Floodgate. O plugin protege o terreno da base, organiza votações por maioria, dispara guerra automática entre rivais e guarda o inventário de quem morre num baú trancado na base.
+            </p>
 
-          <article class="zine-card">
-            <div class="zine-art-wrap zine-art-wrap--cream">
-              <img
-                class="zine-art"
-                src="img/card-vault.jpg"
-                width="480"
-                height="480"
-                loading="lazy"
-                alt="Luis sentado em cima de um baú duplo de madeira trancado com cadeado amarelo"
-              >
-            </div>
-            <div class="zine-body">
-              <p class="zine-kicker">Inventário</p>
-              <h3 class="zine-title">Baú da guilda e espólio na morte</h3>
-              <p class="zine-desc">
-                O grupo divide um baú virtual de 27 slots salvo em SQLite. Com a base marcada, quem morre tem os itens guardados num baú duplo de 54 slots na base, protegido contra explosões e funis. Se o jogador morrer de novo com um baú já ativo ali, os novos itens entram no mesmo baú.
-              </p>
-              <div class="zine-spec">SQLite (27 slots) + Espólio (54 slots)</div>
-            </div>
-          </article>
-
-          <article class="zine-card">
-            <div class="zine-art-wrap zine-art-wrap--rose">
-              <img
-                class="zine-art"
-                src="img/card-diplomacy.jpg"
-                width="480"
-                height="480"
-                loading="lazy"
-                alt="Luis segurando uma bandeirinha azul de aliança de costas para o Junio segurando uma bandeirinha vermelha de rivalidade"
-              >
-            </div>
-            <div class="zine-body">
-              <p class="zine-kicker">Política, guerra e staff</p>
-              <h3 class="zine-title">Diplomacia, guerra automática e avisos</h3>
-              <p class="zine-desc">
-                Feche alianças, marque rivais e converse só com o grupo pelo <code>/gc</code>. Abater um Líder ou Oficial de outra guilda coloca os dois lados em guerra automática até ambos assinarem o <code>/g paz</code>, enquanto o <code>/aviso</code> fixa comunicados na Boss Bar.
-              </p>
-              <div class="zine-spec">Alianças + Guerra (/g paz) + Chat /gc + Boss Bar</div>
-            </div>
-          </article>
-
-          <article class="zine-card zine-card--wide">
-            <div class="zine-art-wrap zine-art-wrap--lavender">
-              <img
-                class="zine-art"
-                src="img/card-functions.jpg"
-                width="480"
-                height="480"
-                loading="lazy"
-                alt="Junio segurando um escudo de madeira e ferro e Luis atrás dela com um arco vigiando a base"
-              >
-            </div>
-            <div class="zine-body">
-              <p class="zine-kicker">Novo na v1.2.0 • Funções na base</p>
-              <h3 class="zine-title">Sete funções dentro da Safe Area</h3>
-              <p class="zine-desc">
-                Além dos 3 cargos de hierarquia (Líder, Oficial e Membro), cada jogador pode escolher uma função opcional pelo <code>/g funcao</code>. A troca passa pela aprovação do Líder e os bônus funcionam só dentro da área protegida da própria base.
-              </p>
-              <ul class="roles-mini-grid">
-                <li><strong>Construtor:</strong> Haste I e metade do dano de queda</li>
-                <li><strong>Sentinela:</strong> Resistência I, Velocidade I e alerta de invasores</li>
-                <li><strong>Fazendeiro:</strong> 20% de chance de drop extra em colheitas</li>
-                <li><strong>Caçador:</strong> +20% de dano PvE e 20% de drop extra em animais</li>
-                <li><strong>Minerador:</strong> Visão Noturna abaixo de Y 45 e 15% de minério extra</li>
-                <li><strong>Alquimista:</strong> Regeneração I e 25% menos gasto de pó de blaze</li>
-                <li><strong>Ferreiro:</strong> Resistência ao Fogo I e 20% menos custo na bigorna</li>
-              </ul>
-              <div class="zine-spec">1 cargo de hierarquia + 1 função opcional • Placeholder %lostguilds_function%</div>
-            </div>
-          </article>
-
-          <article class="zine-card zine-card--wide">
-            <div class="zine-art-wrap zine-art-wrap--mint">
-              <img
-                class="zine-art"
-                src="img/card-sgg.jpg"
-                width="480"
-                height="480"
-                loading="lazy"
-                alt="Junio depositando um voto verde numa urna de madeira enquanto Luis segura uma placa com X vermelho"
-              >
-            </div>
-            <div class="zine-body">
-              <p class="zine-kicker">Sistema Genérico de Guildas (SGG)</p>
-              <h3 class="zine-title">Governo dinâmico, votação da maioria e guilda aberta</h3>
-              <p class="zine-desc">
-                Uma guilda pode ter vários Líderes ou nenhum. Quando um cargo de decisão reúne 2 ou mais membros, ações administrativas abrem votação por maioria estrita salva em SQLite. Sem Líderes, a decisão passa para os Oficiais ou para todos os Membros, e o <code>/g aberta</code> libera entrada direta pelo <code>/g entrar</code>.
-              </p>
-              <ul class="sgg-types-grid" aria-label="Classificações do Sistema Genérico de Guildas">
-                <li><span>Em Formação</span><span class="sgg-tag">[FOR]</span></li>
-                <li><span>Autocracia</span><span class="sgg-tag">[AUT]</span></li>
-                <li><span>Militarismo</span><span class="sgg-tag">[MIL]</span></li>
-                <li><span>Oligarquia</span><span class="sgg-tag">[OLI]</span></li>
-                <li><span>República</span><span class="sgg-tag">[REP]</span></li>
-                <li><span>Comuna</span><span class="sgg-tag">[COM]</span></li>
-                <li><span>Anarquia (aberta)</span><span class="sgg-tag">[ANA]</span></li>
-              </ul>
-              <div class="zine-spec">Votações /g votacoes • Entrada livre /g entrar • Placeholders %lostguilds_type% e %lostguilds_in_war%</div>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- Comandos principais e instalação rápida -->
-    <section class="ingame-section">
-      <div class="container ingame-grid">
-        <div id="comandos">
-          <h2 class="panel-heading">Como funciona no jogo</h2>
-          <p class="panel-lead">Clique em qualquer comando abaixo para copiar.</p>
-          <div id="copy-status" class="sr-only" aria-live="polite"></div>
-
-          <div class="command-list">
-            <button class="command-item" type="button" data-copy-cmd="/g">
-              <span class="command-top">
-                <code class="command-code">/g</code>
-                <span class="copy-pill" data-copy-badge>Copiar</span>
-              </span>
-              <span class="command-desc">Abre o painel da guilda. No PC é um menu de baú; no celular é um formulário nativo com botões.</span>
-            </button>
-
-            <button class="command-item" type="button" data-copy-cmd="/g criar">
-              <span class="command-top">
-                <code class="command-code">/g criar &lt;TAG&gt; &lt;Nome&gt;</code>
-                <span class="copy-pill" data-copy-badge>Copiar</span>
-              </span>
-              <span class="command-desc">Cria a guilda com tag de 2 a 5 caracteres, pronta para escolher a cor e organizar líderes, oficiais e membros.</span>
-            </button>
-
-            <button class="command-item" type="button" data-copy-cmd="/g chest">
-              <span class="command-top">
-                <code class="command-code">/g chest</code>
-                <span class="copy-pill" data-copy-badge>Copiar</span>
-              </span>
-              <span class="command-desc">Abre de qualquer lugar o baú compartilhado de 27 slots da guilda, com trava contra duplicação.</span>
-            </button>
-
-            <button class="command-item" type="button" data-copy-cmd="/g sethome">
-              <span class="command-top">
-                <code class="command-code">/g sethome</code>
-                <span class="copy-pill" data-copy-badge>Copiar</span>
-              </span>
-              <span class="command-desc">Marca as coordenadas da base, ativa o raio de 100 blocos de proteção e liga o baú automático de espólio na morte.</span>
-            </button>
-
-            <button class="command-item" type="button" data-copy-cmd="/g funcao">
-              <span class="command-top">
-                <code class="command-code">/g funcao</code>
-                <span class="copy-pill" data-copy-badge>Copiar</span>
-              </span>
-              <span class="command-desc">Abre o menu de funções na base, pede troca de função para a liderança aprovar ou atribui uma função direto.</span>
-            </button>
-
-            <button class="command-item" type="button" data-copy-cmd="/g votacoes">
-              <span class="command-top">
-                <code class="command-code">/g votacoes</code>
-                <span class="copy-pill" data-copy-badge>Copiar</span>
-              </span>
-              <span class="command-desc">Lista votações ativas da guilda; use <code>/g votar &lt;id&gt; &lt;sim|nao&gt;</code> para registrar o seu voto.</span>
-            </button>
-
-            <button class="command-item" type="button" data-copy-cmd="/g paz">
-              <span class="command-top">
-                <code class="command-code">/g paz &lt;tag|nome&gt;</code>
-                <span class="copy-pill" data-copy-badge>Copiar</span>
-              </span>
-              <span class="command-desc">Envia ou confirma um acordo de paz para encerrar uma guerra automática entre guildas.</span>
-            </button>
-
-            <button class="command-item" type="button" data-copy-cmd="/g entrar">
-              <span class="command-top">
-                <code class="command-code">/g entrar &lt;tag|nome&gt;</code>
-                <span class="copy-pill" data-copy-badge>Copiar</span>
-              </span>
-              <span class="command-desc">Entra direto em uma guilda marcada como aberta pelo comando <code>/g aberta</code> ou em Anarquia.</span>
-            </button>
-
-            <button class="command-item" type="button" data-copy-cmd="/gc">
-              <span class="command-top">
-                <code class="command-code">/gc [mensagem]</code>
-                <span class="copy-pill" data-copy-badge>Copiar</span>
-              </span>
-              <span class="command-desc">Manda recado direto no canal privado da guilda ou alterna o seu chat para falar só lá dentro.</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="install-box" id="instalacao">
-          <h2 class="panel-heading">Instalação rápida</h2>
-          <p class="panel-lead">Roda direto em servidores Paper 1.21+ com Java 21.</p>
-
-          <ol class="install-steps">
-            <li>Baixe o <code>LostGuilds.jar</code> na aba de Releases (ou compile com <code>./mvnw clean package</code>).</li>
-            <li>Coloque o arquivo dentro da pasta <code>plugins/</code> do seu servidor Paper.</li>
-            <li>Mantenha Geyser e Floodgate ativos caso queira os formulários nativos no Bedrock e inicie o servidor.</li>
-          </ol>
-
-          <p class="tech-note">
-            Tudo fica salvo direto em SQLite no arquivo <code>guilds.db</code> assim que o servidor liga, sem precisar subir banco externo. Se você já formata o servidor com TAB, LPC ou EssentialsChat, basta desligar a exibição nativa no <code>config.yml</code> e puxar os dados pelo PlaceholderAPI.
-          </p>
-
-          <div class="creators-showcase">
-            <h3 class="creators-label">Quem desenvolve</h3>
-            <div class="creators-row">
-              <a class="creator-badge" href="https://github.com/juniodevs" target="_blank" rel="noopener noreferrer">
-                <img class="creator-avatar" src="img/junio-mini.png" width="52" height="52" loading="lazy" alt="Personagem chibi do Junio">
-                <span>
-                  <span class="creator-handle">juniodevs</span>
-                  <span class="creator-role">Autor do plugin</span>
-                </span>
+            <div class="hero-cta-row">
+              <a class="btn btn--primary" href="https://github.com/StudioWilbill/LostGuilds/releases/latest" target="_blank" rel="noopener noreferrer">
+                Baixar LostGuilds.jar
               </a>
-              <a class="creator-badge" href="https://github.com/luisgbr1el" target="_blank" rel="noopener noreferrer">
-                <img class="creator-avatar" src="img/luis-mini.png" width="52" height="52" loading="lazy" alt="Personagem chibi do Luis">
-                <span>
-                  <span class="creator-handle">luisgbr1el</span>
-                  <span class="creator-role">Autor do plugin</span>
-                </span>
+              <a class="btn btn--secondary" href="https://github.com/StudioWilbill/LostGuilds" target="_blank" rel="noopener noreferrer">
+                Ver código no GitHub
               </a>
             </div>
+
+            <ul class="hero-facts">
+              <li><span class="fact-square" aria-hidden="true"></span>Salvo em SQLite (guilds.db)</li>
+              <li><span class="fact-square" aria-hidden="true"></span>Compatível com PlaceholderAPI</li>
+              <li><span class="fact-square" aria-hidden="true"></span>Código aberto (GPLv3) • Studio Wilbill</li>
+            </ul>
+          </div>
+
+          <div class="hero-art-col">
+            <div class="hero-art-shell sk-surface sk-surface--dark is-loading">
+              <img
+                class="hero-art-img"
+                src="img/hero-diorama.jpg"
+                width="500"
+                height="500"
+                alt="Ilustração cartoon do Junio com espada de diamante no ombro ao lado do Luis segurando a bandeira vermelha da guilda"
+              >
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section class="showcase-section" id="recursos">
+        <div class="container">
+          <div class="section-header-inline">
+            <h2 class="section-title-dark">O que o plugin faz</h2>
+            <p class="section-sub-dark">
+              Apresentação rápida para quem vai jogar. As fórmulas, travas e tabelas técnicas ficam separadas na aba de Documentação.
+            </p>
+          </div>
+
+          <div class="zine-grid">
+            <article class="zine-card">
+              <div class="zine-art-wrap zine-art-wrap--sky sk-surface is-loading">
+                <img
+                  class="zine-art"
+                  src="img/card-crossplay.jpg"
+                  width="480"
+                  height="480"
+                  loading="lazy"
+                  alt="Junio jogando no computador e Luis no celular frente a frente com expressão séria"
+                >
+              </div>
+              <div class="zine-body">
+                <p class="zine-kicker">Interface e tags</p>
+                <h3 class="zine-title">Menus nativos em cada tela</h3>
+                <p class="zine-desc">
+                  O comando <code>/g</code> abre um baú clicável no Java e formulários com botões do Floodgate no celular. A tag da guilda tem 12 opções de cor e aparece no chat, na lista do TAB e acima da cabeça do jogador.
+                </p>
+                <div class="zine-spec">Java Edition + Bedrock (Floodgate)</div>
+              </div>
+            </article>
+
+            <article class="zine-card">
+              <div class="zine-art-wrap zine-art-wrap--sage sk-surface is-loading">
+                <img
+                  class="zine-art"
+                  src="img/card-base.jpg"
+                  width="480"
+                  height="480"
+                  loading="lazy"
+                  alt="Junio fincando a bandeira xadrez da guilda em um bloco de grama com expressão protetora"
+                >
+              </div>
+              <div class="zine-body">
+                <p class="zine-kicker">Território</p>
+                <h3 class="zine-title">Base protegida e bandeira no tear</h3>
+                <p class="zine-desc">
+                  Protege um raio de 100 blocos contra quebra, fogo, explosões, pistões, líquidos e invasão de baús ou aldeões. Também salva qualquer bandeira feita no tear, e o <code>/g home</code> mostra só as coordenadas no chat para manter a caminhada no survival.
+                </p>
+                <div class="zine-spec">Raio de 100 blocos configurável</div>
+              </div>
+            </article>
+
+            <article class="zine-card">
+              <div class="zine-art-wrap zine-art-wrap--cream sk-surface is-loading">
+                <img
+                  class="zine-art"
+                  src="img/card-vault.jpg"
+                  width="480"
+                  height="480"
+                  loading="lazy"
+                  alt="Luis sentado em cima de um baú duplo de madeira trancado com cadeado amarelo"
+                >
+              </div>
+              <div class="zine-body">
+                <p class="zine-kicker">Inventário</p>
+                <h3 class="zine-title">Baú da guilda e espólio na morte</h3>
+                <p class="zine-desc">
+                  O grupo divide um baú virtual de 27 slots em SQLite. Com a base marcada, quem morre tem os itens guardados num baú duplo de 54 slots na base, protegido contra explosões e funis, reaproveitando o mesmo baú se morrer de novo.
+                </p>
+                <div class="zine-spec">SQLite (27 slots) + Espólio (54 slots)</div>
+              </div>
+            </article>
+
+            <article class="zine-card">
+              <div class="zine-art-wrap zine-art-wrap--rose sk-surface is-loading">
+                <img
+                  class="zine-art"
+                  src="img/card-diplomacy.jpg"
+                  width="480"
+                  height="480"
+                  loading="lazy"
+                  alt="Luis segurando uma bandeirinha azul de aliança ao lado do Junio segurando uma bandeirinha vermelha de rivalidade"
+                >
+              </div>
+              <div class="zine-body">
+                <p class="zine-kicker">Política, guerra e staff</p>
+                <h3 class="zine-title">Diplomacia, guerra automática e avisos</h3>
+                <p class="zine-desc">
+                  Feche alianças, marque rivais e converse só com o grupo pelo <code>/gc</code>. Abater um Líder ou Oficial de outra guilda coloca os dois lados em guerra automática até ambos assinarem o <code>/g paz</code>, enquanto o <code>/aviso</code> fixa comunicados na Boss Bar.
+                </p>
+                <div class="zine-spec">Alianças + Guerra (/g paz) + Boss Bar</div>
+              </div>
+            </article>
+
+            <article class="zine-card zine-card--wide">
+              <div class="zine-art-wrap zine-art-wrap--lavender sk-surface is-loading">
+                <img
+                  class="zine-art"
+                  src="img/card-functions.jpg"
+                  width="480"
+                  height="480"
+                  loading="lazy"
+                  alt="Junio segurando um escudo de madeira e ferro e Luis atrás dela com um arco vigiando a base"
+                >
+              </div>
+              <div class="zine-body">
+                <p class="zine-kicker">Funções na base</p>
+                <h3 class="zine-title">Sete funções dentro da Safe Area</h3>
+                <p class="zine-desc">
+                  Além do cargo de hierarquia (Líder, Oficial ou Membro), cada jogador pode escolher uma função opcional pelo <code>/g funcao</code>. Os bônus funcionam só dentro da área protegida da própria base.
+                </p>
+                <ul class="roles-mini-grid">
+                  <li><strong>Construtor:</strong> pressa na base e menos dano de queda</li>
+                  <li><strong>Sentinela:</strong> defesa extra e alerta contra invasores</li>
+                  <li><strong>Fazendeiro:</strong> chance de colheita extra na base</li>
+                  <li><strong>Caçador:</strong> bônus contra mobs e drops de animais</li>
+                  <li><strong>Minerador:</strong> visão noturna no fundo e minério extra</li>
+                  <li><strong>Alquimista:</strong> regeneração na base e economia no suporte</li>
+                  <li><strong>Ferreiro:</strong> resistência ao fogo e desconto na bigorna</li>
+                </ul>
+                <div class="zine-spec">
+                  <span>1 cargo de hierarquia + 1 função opcional</span>
+                  <button class="inline-tab-link" type="button" data-tab-target="documentacao">Ver valores técnicos e travas</button>
+                </div>
+              </div>
+            </article>
+
+            <article class="zine-card zine-card--wide">
+              <div class="zine-art-wrap zine-art-wrap--mint sk-surface is-loading">
+                <img
+                  class="zine-art"
+                  src="img/card-sgg.jpg"
+                  width="480"
+                  height="480"
+                  loading="lazy"
+                  alt="Junio depositando um voto verde numa urna de madeira enquanto Luis segura uma placa com X vermelho"
+                >
+              </div>
+              <div class="zine-body">
+                <p class="zine-kicker">Sistema Genérico de Guildas (SGG)</p>
+                <h3 class="zine-title">Governo dinâmico, votação da maioria e guilda aberta</h3>
+                <p class="zine-desc">
+                  Conforme o grupo divide líderes, oficiais e membros, a guilda recebe um tipo de governo próprio no chat. Quando 2 ou mais pessoas dividem o cargo de comando, decisões importantes abrem votação no jogo, e o <code>/g aberta</code> libera entrada sem convite.
+                </p>
+                <ul class="sgg-types-grid" aria-label="Classificações do Sistema Genérico de Guildas">
+                  <li><span>Em Formação</span><span class="sgg-tag">[FOR]</span></li>
+                  <li><span>Autocracia</span><span class="sgg-tag">[AUT]</span></li>
+                  <li><span>Militarismo</span><span class="sgg-tag">[MIL]</span></li>
+                  <li><span>Oligarquia</span><span class="sgg-tag">[OLI]</span></li>
+                  <li><span>República</span><span class="sgg-tag">[REP]</span></li>
+                  <li><span>Comuna</span><span class="sgg-tag">[COM]</span></li>
+                  <li><span>Anarquia</span><span class="sgg-tag">[ANA]</span></li>
+                </ul>
+                <div class="zine-spec">
+                  <span>Votações /g votacoes • Entrada livre /g entrar</span>
+                  <button class="inline-tab-link" type="button" data-tab-target="documentacao">Ler regras completas do SGG</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="ingame-section">
+        <div class="container ingame-grid">
+          <div id="comandos">
+            <h2 class="panel-heading">Como funciona no jogo</h2>
+            <p class="panel-lead">Clique em qualquer comando abaixo para copiar.</p>
+            <div id="copy-status" class="sr-only" aria-live="polite"></div>
+
+            <div class="command-list">
+              <button class="command-item" type="button" data-copy-cmd="/g">
+                <span class="command-top">
+                  <code class="command-code">/g</code>
+                  <span class="copy-pill" data-copy-badge>Copiar</span>
+                </span>
+                <span class="command-desc">Abre o painel da guilda. No PC é um menu de baú; no celular é um formulário nativo com botões.</span>
+              </button>
+
+              <button class="command-item" type="button" data-copy-cmd="/g criar">
+                <span class="command-top">
+                  <code class="command-code">/g criar &lt;TAG&gt; &lt;Nome&gt;</code>
+                  <span class="copy-pill" data-copy-badge>Copiar</span>
+                </span>
+                <span class="command-desc">Cria a guilda com tag de 2 a 5 caracteres, pronta para escolher a cor e organizar líderes, oficiais e membros.</span>
+              </button>
+
+              <button class="command-item" type="button" data-copy-cmd="/g chest">
+                <span class="command-top">
+                  <code class="command-code">/g chest</code>
+                  <span class="copy-pill" data-copy-badge>Copiar</span>
+                </span>
+                <span class="command-desc">Abre de qualquer lugar o baú compartilhado de 27 slots da guilda, com trava contra duplicação.</span>
+              </button>
+
+              <button class="command-item" type="button" data-copy-cmd="/g sethome">
+                <span class="command-top">
+                  <code class="command-code">/g sethome</code>
+                  <span class="copy-pill" data-copy-badge>Copiar</span>
+                </span>
+                <span class="command-desc">Marca as coordenadas da base, ativa o raio de 100 blocos de proteção e liga o baú automático de espólio na morte.</span>
+              </button>
+
+              <button class="command-item" type="button" data-copy-cmd="/g funcao">
+                <span class="command-top">
+                  <code class="command-code">/g funcao</code>
+                  <span class="copy-pill" data-copy-badge>Copiar</span>
+                </span>
+                <span class="command-desc">Abre o menu de funções na base, pede troca de função para a liderança aprovar ou atribui uma função direto.</span>
+              </button>
+
+              <button class="command-item" type="button" data-copy-cmd="/g votacoes">
+                <span class="command-top">
+                  <code class="command-code">/g votacoes</code>
+                  <span class="copy-pill" data-copy-badge>Copiar</span>
+                </span>
+                <span class="command-desc">Lista votações ativas da guilda; use <code>/g votar &lt;id&gt; &lt;sim|nao&gt;</code> para registrar o seu voto.</span>
+              </button>
+
+              <button class="command-item" type="button" data-copy-cmd="/g paz">
+                <span class="command-top">
+                  <code class="command-code">/g paz &lt;tag|nome&gt;</code>
+                  <span class="copy-pill" data-copy-badge>Copiar</span>
+                </span>
+                <span class="command-desc">Envia ou confirma um acordo de paz para encerrar uma guerra automática entre guildas.</span>
+              </button>
+
+              <button class="command-item" type="button" data-copy-cmd="/g entrar">
+                <span class="command-top">
+                  <code class="command-code">/g entrar &lt;tag|nome&gt;</code>
+                  <span class="copy-pill" data-copy-badge>Copiar</span>
+                </span>
+                <span class="command-desc">Entra direto em uma guilda marcada como aberta pelo comando <code>/g aberta</code> ou em Anarquia.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="install-box" id="instalacao">
+            <h2 class="panel-heading">Instalação rápida</h2>
+            <p class="panel-lead">Roda direto em servidores Paper 1.21+ com Java 21.</p>
+
+            <ol class="install-steps">
+              <li>Baixe o <code>LostGuilds.jar</code> na aba de Releases (ou compile com <code>./mvnw clean package</code>).</li>
+              <li>Coloque o arquivo dentro da pasta <code>plugins/</code> do seu servidor Paper.</li>
+              <li>Mantenha Geyser e Floodgate ativos caso queira os formulários nativos no Bedrock e inicie o servidor.</li>
+            </ol>
+
+            <p class="tech-note">
+              Tudo fica salvo direto em SQLite no arquivo <code>guilds.db</code> assim que o servidor liga, sem precisar subir banco externo. Para configurar permissões, placeholders e regras completas do SGG, consulte a aba de <strong>Documentação</strong> no topo da página.
+            </p>
+
+            <div class="creators-showcase">
+              <h3 class="creators-label">Quem desenvolve</h3>
+              <div class="creators-row">
+                <a class="creator-badge" href="https://github.com/juniodevs" target="_blank" rel="noopener noreferrer">
+                  <span class="creator-avatar-wrap sk-surface sk-surface--dark is-loading">
+                    <img class="creator-avatar" src="img/junio-mini.png" width="52" height="52" loading="lazy" alt="Personagem chibi do Junio">
+                  </span>
+                  <span>
+                    <span class="creator-handle">juniodevs</span>
+                    <span class="creator-role">Autor do plugin</span>
+                  </span>
+                </a>
+                <a class="creator-badge" href="https://github.com/luisgbr1el" target="_blank" rel="noopener noreferrer">
+                  <span class="creator-avatar-wrap sk-surface sk-surface--dark is-loading">
+                    <img class="creator-avatar" src="img/luis-mini.png" width="52" height="52" loading="lazy" alt="Personagem chibi do Luis">
+                  </span>
+                  <span>
+                    <span class="creator-handle">luisgbr1el</span>
+                    <span class="creator-role">Autor do plugin</span>
+                  </span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ====================================================================
+         ABA 2: ATUALIZAÇÕES (Histórico visível na mesma página)
+         ==================================================================== -->
+    <div id="painel-atualizacoes" role="tabpanel" aria-labelledby="tab-atualizacoes" hidden>
+      <section class="subview-hero">
+        <div class="container subview-hero-inner">
+          <div>
+            <p class="hero-compat">Histórico de versões | Paper 1.21+</p>
+            <h2 class="subview-hero-title">Mudanças e atualizações</h2>
+            <p class="subview-hero-sub">
+              Registro direto do que entrou em cada versão do Lost Guilds, das votações e tipos de governo até as melhorias de proteção e SQLite.
+            </p>
+          </div>
+          <a class="btn btn--primary" href="https://github.com/StudioWilbill/LostGuilds/releases" target="_blank" rel="noopener noreferrer">
+            Ver Releases no GitHub
+          </a>
+        </div>
+      </section>
+
+      <section class="subview-body">
+        <div class="container">
+          <!-- Skeleton da lista de atualizações -->
+          <div id="updates-skeleton" class="release-list" aria-label="Carregando histórico de atualizações" hidden>
+            <div class="release-card">
+              <span class="sk-block sk-line sk-line--title"></span>
+              <span class="sk-block sk-line sk-line--med"></span>
+              <span class="sk-block sk-line"></span>
+              <span class="sk-block sk-line sk-line--short"></span>
+            </div>
+            <div class="release-card">
+              <span class="sk-block sk-line sk-line--title"></span>
+              <span class="sk-block sk-line"></span>
+              <span class="sk-block sk-line sk-line--med"></span>
+            </div>
+          </div>
+
+          <div id="updates-content" class="release-list">
+            <article class="release-card">
+              <div class="release-head">
+                <h3 class="release-title">Sistema Genérico de Guildas (SGG), votações e guerra automática</h3>
+                <div class="release-meta">
+                  <span class="release-version">v1.2.0</span>
+                  <span class="release-date">30/12/2026</span>
+                </div>
+              </div>
+              <ul class="release-items">
+                <li><strong>Classificação automática de governo:</strong> a guilda passa a receber tipo e sigla próprios conforme a distribuição de cargos: <code>Em Formação [FOR]</code>, <code>Autocracia [AUT]</code>, <code>Militarismo [MIL]</code>, <code>Oligarquia [OLI]</code>, <code>República [REP]</code>, <code>Comuna [COM]</code> e <code>Anarquia [ANA]</code>.</li>
+                <li><strong>Múltiplos Líderes ou nenhum Líder:</strong> sem Líderes na guilda, a autoridade administrativa passa para os Oficiais (<code>Militarismo</code>) ou para todos os Membros (<code>Anarquia</code>).</li>
+                <li><strong>Votação por maioria estrita:</strong> quando o cargo de decisão reúne 2 ou mais pessoas, ações importantes abrem votação salva em SQLite pelos comandos <code>/g votacoes</code> e <code>/g votar &lt;id&gt; &lt;sim|nao&gt;</code>.</li>
+                <li><strong>Guilda aberta:</strong> o comando <code>/g aberta</code> libera entrada livre sem convite pelo <code>/g entrar &lt;tag|nome&gt;</code>; guildas em <code>Anarquia</code> ficam abertas automaticamente.</li>
+                <li><strong>Guerra automática e acordo de paz:</strong> abater um Líder ou Oficial de outra guilda coloca os dois lados em guerra automática até que ambos confirmem o <code>/g paz &lt;tag|nome&gt;</code>.</li>
+                <li><strong>Safe Area reforçada:</strong> a proteção de base agora também bloqueia pistões cruzando a borda, fluxo de líquidos, dispensers, pisoteio de plantações e dano em molduras, armor stands, animais e aldeões.</li>
+                <li><strong>Baú de espólio melhorado:</strong> o baú duplo da morte ficou protegido contra explosões e passa a reutilizar o baú já existente do jogador na base em vez de criar outro.</li>
+                <li><strong>SQLite assíncrono e novos placeholders:</strong> escritas do baú da guilda e das votações passaram para uma fila assíncrona em segundo plano, junto dos placeholders <code>%lostguilds_type%</code>, <code>%lostguilds_type_tag%</code>, <code>%lostguilds_official%</code>, <code>%lostguilds_wars%</code> e <code>%lostguilds_in_war%</code>.</li>
+              </ul>
+            </article>
+
+            <article class="release-card">
+              <div class="release-head">
+                <h3 class="release-title">Sete funções exclusivas dentro da Safe Area</h3>
+                <div class="release-meta">
+                  <span class="release-version">v1.2.0</span>
+                  <span class="release-date">28/12/2026</span>
+                </div>
+              </div>
+              <ul class="release-items">
+                <li><strong>1 cargo de hierarquia + 1 função opcional:</strong> cada membro pode assumir uma função entre <code>Construtor</code>, <code>Sentinela</code>, <code>Fazendeiro</code>, <code>Caçador</code>, <code>Minerador</code>, <code>Alquimista</code> e <code>Ferreiro</code>.</li>
+                <li><strong>Bônus apenas na própria base:</strong> os efeitos das funções funcionam somente dentro da área protegida da própria guilda.</li>
+                <li><strong>Troca com aprovação e comando dedicado:</strong> o comando <code>/g funcao</code> abre o menu de funções e envia pedidos de troca para a liderança aprovar, com cooldown configurável e placeholder <code>%lostguilds_function%</code>.</li>
+                <li><strong>Ajuste no Sentinela:</strong> o intervalo da tarefa de vigilância e o cooldown de alerta contra invasores foram calibrados para reduzir trabalho desnecessário no servidor.</li>
+              </ul>
+            </article>
+
+            <article class="release-card">
+              <div class="release-head">
+                <h3 class="release-title">Safe Area, baú de recuperação na morte e Boss Bar global</h3>
+                <div class="release-meta">
+                  <span class="release-version">v1.1.0</span>
+                  <span class="release-date">24 e 25/12/2026</span>
+                </div>
+              </div>
+              <ul class="release-items">
+                <li><strong>Proteção da base (Safe Area):</strong> definir a base com <code>/g sethome</code> ativa um raio configurável (padrão de 100 blocos) contra quebra de blocos, fogo, explosões e acesso a baús por não membros, impedindo bases sobrepostas.</li>
+                <li><strong>Coordenadas sem teleporte:</strong> o comando <code>/g home</code> mostra apenas as coordenadas da base no chat para manter a caminhada no survival.</li>
+                <li><strong>Baú de espólio ao morrer:</strong> com a base marcada, os itens do inventário, armadura e mão secundária vão para um baú duplo de 54 slots na cor da guilda, exclusivo do dono e imune a funis.</li>
+                <li><strong>Avisos na Boss Bar:</strong> administradores ganharam os comandos <code>/aviso</code> e <code>/pararaviso</code> com suporte a cores <code>&amp;</code> e exibição automática para quem entrar no servidor durante o comunicado.</li>
+              </ul>
+            </article>
+
+            <article class="release-card">
+              <div class="release-head">
+                <h3 class="release-title">Base do plugin, baú da guilda e crossplay Java + Bedrock</h3>
+                <div class="release-meta">
+                  <span class="release-version">v1.0.0</span>
+                  <span class="release-date">Nov e Dez/2026</span>
+                </div>
+              </div>
+              <ul class="release-items">
+                <li><strong>Identidade visual e cargos:</strong> criação de guildas com tag de 2 a 5 caracteres em 12 cores no chat, TAB e acima da cabeça, bandeira oficial salva direto do tear e cargos de Líder, Oficial e Membro.</li>
+                <li><strong>Menus nativos por plataforma:</strong> o comando <code>/g</code> abre menu de baú clicável no Java e formulários nativos via Floodgate no Bedrock.</li>
+                <li><strong>Baú compartilhado e chat fechado:</strong> inventário virtual de 27 slots em <code>/g chest</code> salvo em SQLite com proteção contra duplicação, além do canal privado <code>/gc</code> e diplomacia entre alianças e rivais.</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ====================================================================
+         ABA 3: DOCUMENTAÇÃO TÉCNICA (Renderizada ao vivo de docs/sgg.tex)
+         ==================================================================== -->
+    <div id="painel-documentacao" role="tabpanel" aria-labelledby="tab-documentacao" hidden>
+      <section class="subview-hero">
+        <div class="container subview-hero-inner">
+          <div>
+            <p class="hero-compat">Especificação técnica para donos de servidor | Renderizado de sgg.tex</p>
+            <h2 class="subview-hero-title">Documentação SGG e cargos</h2>
+            <p class="subview-hero-sub">
+              Regras exatas de prioridade de governo, fórmulas de votação por maioria, permissões por cargo e travas anti-exploit lidas direto do documento LaTeX do repositório.
+            </p>
+          </div>
+          <a class="btn btn--gold" href="sgg.tex" target="_blank" rel="noopener noreferrer">
+            Ver arquivo sgg.tex bruto
+          </a>
+        </div>
+      </section>
+
+      <section class="subview-body">
+        <div class="container doc-layout">
+          <aside class="doc-sidebar" aria-label="Sumário da documentação">
+            <h3 class="doc-sidebar-label">Sumário</h3>
+
+            <!-- Skeleton do sumário -->
+            <div id="toc-skeleton" aria-hidden="true">
+              <span class="sk-block sk-line sk-line--med"></span>
+              <span class="sk-block sk-line sk-line--short"></span>
+              <span class="sk-block sk-line"></span>
+              <span class="sk-block sk-line sk-line--med"></span>
+              <span class="sk-block sk-line sk-line--short"></span>
+            </div>
+
+            <ul id="doc-toc" class="doc-toc-list" hidden></ul>
+
+            <div class="doc-source-meta">
+              Fonte sincronizada automaticamente com o arquivo LaTeX:
+              <br>
+              <a class="doc-source-link" href="sgg.tex" target="_blank" rel="noopener noreferrer">docs/sgg.tex</a>
+            </div>
+          </aside>
+
+          <article class="doc-paper" aria-live="polite">
+            <!-- Skeleton completo do documento LaTeX e tabelas -->
+            <div id="doc-skeleton" aria-label="Carregando e renderizando sgg.tex">
+              <span class="sk-block sk-line sk-line--title"></span>
+              <span class="sk-block sk-line"></span>
+              <span class="sk-block sk-line sk-line--med"></span>
+              <span class="sk-block sk-line sk-line--short"></span>
+
+              <span class="sk-block sk-line sk-line--sub"></span>
+              <div class="sk-table-mock">
+                <span class="sk-block sk-cell"></span>
+                <span class="sk-block sk-cell"></span>
+                <span class="sk-block sk-cell"></span>
+                <span class="sk-block sk-cell"></span>
+                <span class="sk-block sk-cell"></span>
+                <span class="sk-block sk-cell"></span>
+                <span class="sk-block sk-cell"></span>
+                <span class="sk-block sk-cell"></span>
+                <span class="sk-block sk-cell"></span>
+              </div>
+
+              <span class="sk-block sk-line sk-line--sub"></span>
+              <span class="sk-block sk-line"></span>
+              <span class="sk-block sk-line sk-line--med"></span>
+              <span class="sk-block sk-line sk-line--short"></span>
+            </div>
+
+            <div id="doc-rendered" hidden></div>
+          </article>
+        </div>
+      </section>
+    </div>
   </main>
 
   <footer class="site-footer">
@@ -374,34 +621,56 @@
         </div>
 
         <p class="footer-credit-text">
-          Projeto aberto criado por juniodevs e luisgbr1el para servidores Minecraft em Paper 1.21+.
+          Projeto de código aberto sob licença GPLv3, desenvolvido pelo <strong>Studio Wilbill</strong> (juniodevs e luisgbr1el) para servidores Minecraft em Paper 1.21+.
         </p>
 
         <ul class="footer-inline-links">
           <li><a href="https://github.com/StudioWilbill/LostGuilds" target="_blank" rel="noopener noreferrer">GitHub</a></li>
           <li><a href="https://github.com/StudioWilbill/LostGuilds/releases" target="_blank" rel="noopener noreferrer">Releases (.jar)</a></li>
-          <li><a href="https://github.com/StudioWilbill/LostGuilds#readme" target="_blank" rel="noopener noreferrer">Lista de comandos</a></li>
+          <li><a href="https://github.com/StudioWilbill/LostGuilds/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licença GPLv3</a></li>
           <li><a href="https://github.com/StudioWilbill/LostGuilds/issues" target="_blank" rel="noopener noreferrer">Reportar problema</a></li>
         </ul>
 
         <p class="footer-legal">
-          Projeto independente da comunidade. Sem vínculo com a Mojang Studios ou a Microsoft.
+          Direitos do código sob GNU GPLv3 (Studio Wilbill). Sem vínculo com a Mojang Studios ou a Microsoft.
         </p>
       </div>
 
       <div class="footer-diorama-wrap">
-        <img
-          class="footer-diorama-img"
-          src="img/footer-diorama.jpg"
-          width="640"
-          height="360"
-          loading="lazy"
-          alt="Junio sentado ao lado de um baú e Luis em pé ao lado de uma bandeira vermelha sobre blocos de grama"
-        >
+        <div class="footer-diorama-shell sk-surface sk-surface--dark is-loading">
+          <img
+            class="footer-diorama-img"
+            src="img/footer-diorama.jpg"
+            width="640"
+            height="360"
+            loading="lazy"
+            alt="Junio sentado ao lado de um baú e Luis em pé ao lado de uma bandeira vermelha sobre blocos de grama"
+          >
+        </div>
       </div>
     </div>
   </footer>
 
-  <script src="script.js"></script>
+  <!-- Cópia local de contingência caso index.html seja aberto direto via file:// sem servidor HTTP -->
+  <script type="text/plain" id="sgg-tex-fallback">
+\begin{document}
+\section{Vis\~ao geral}
+No LostGuilds, cada jogador ocupa um cargo de hierarquia e pode receber um cargo de fun\c{c}\~ao. O Sistema Gen\'erico de Guildas (SGG) calcula a estrutura de poder em mem\'oria conforme a distribui\c{c}\~ao dos cargos, abre vota\c{c}\~oes quando um cargo decis\'orio tem mais de um membro e controla o estado de guerra entre guildas.
+
+\begin{itemize}
+    \item \textbf{Plataformas:} Java Edition e Bedrock Edition (via Geyser e Floodgate).
+    \item \textbf{Cargos de hierarquia:} tr\^es n\'iveis (l\'ider, oficial e membro), sem limite m\'aximo ou m\'inimo de vagas por cargo (uma guilda pode ter m\'ultiplos l\'ideres ou nenhum).
+    \item \textbf{Guilda oficial:} pode ser criada com 1 jogador, mas s\'o passa a ser oficial a partir de 3 membros.
+\end{itemize}
+
+\section{Cargos de hierarquia}
+Um oficial n\~ao pode expulsar, promover ou rebaixar outro oficial nem o l\'ider enquanto houver l\'ideres na guilda, mas pode rebaixar a si mesmo para membro. Quando houver 2 ou mais membros no mesmo cargo decis\'orio, as a\c{c}\~oes administrativas passam por vota\c{c}\~ao da maioria.
+
+Se a guilda ficar sem l\'ideres ($L = 0$), a autoridade decis\'oria passa para os oficiais no Militarismo ($O > 0$) ou para vota\c{c}\~ao entre todos os membros na Anarquia ($O = 0$), permitindo negociar paz, desfazer a guilda ou eleger novos l\'ideres.
+\end{document}
+  </script>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="script.js"></script>
 </body>
 </html>
