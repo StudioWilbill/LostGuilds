@@ -1,0 +1,197 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[a4paper, margin=2.2cm, headheight=28pt, includehead]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[portuguese]{babel}
+\usepackage{lmodern}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\setlist[itemize]{label=-}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage[table]{xcolor}
+\usepackage{hyperref}
+
+\definecolor{primary}{HTML}{1E3A8A}
+\definecolor{accent}{HTML}{D97706}
+\definecolor{softbg}{HTML}{F1F5F9}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=primary,
+    urlcolor=primary
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\IfFileExists{logo.png}{\includegraphics[height=0.8cm]{logo.png}}{\textbf{\color{primary}Lost Guilds} \textit{\small(logo.png)}}}
+\fancyhead[R]{\small\color{primary}LostGuilds --- SGG e cargos}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\title{\textbf{\color{primary}LostGuilds --- Especifica\c{c}\~ao do SGG e cargos}}
+\author{Documenta\c{c}\~ao t\'ecnica (Paper 1.21+ / Geyser / Floodgate)}
+\date{Classifica\c{c}\~ao, vota\c{c}\~ao da maioria, guerra e cargos}
+
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    \vspace*{-1.2cm}
+    {\color{primary}\rule{\textwidth}{2pt}}\\[0.4cm]
+    {\Huge\bfseries\color{primary} Lost Guilds}\\[0.25cm]
+    {\LARGE\bfseries Sistema Gen\'erico de Guildas (SGG)}\\[0.15cm]
+    {\large\color{accent}\textbf{Especifica\c{c}\~ao t\'ecnica e manual de cargos}}\\[0.3cm]
+    {\color{primary}\rule{\textwidth}{1pt}}
+
+    \vfill
+
+    % Logo / placeholder para a capa
+    \IfFileExists{logo.png}{%
+        \includegraphics[width=0.35\textwidth]{logo.png}
+    }{%
+        \framebox{\parbox{0.45\textwidth}{
+            \centering
+            \vspace{1.5cm}
+            {\normalsize\textbf{\color{primary}[ LOGO / CAPA ]}}\\[0.2cm]
+            {\small Adicione o arquivo \texttt{logo.png}}
+            \vspace{1.5cm}
+        }}
+    }
+
+    \vfill
+
+    {\large\textbf{Paper 1.21+ \textbullet\ Geyser \textbullet\ Floodgate}}\\[0.2cm]
+    {\color{primary}\rule{\textwidth}{1.5pt}}\\[0.2cm]
+    {\small Documenta\c{c}\~ao do projeto Lost Guilds}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Vis\~ao geral}
+No LostGuilds, cada jogador ocupa um cargo de hierarquia e pode receber um cargo de fun\c{c}\~ao. O Sistema Gen\'erico de Guildas (SGG) calcula a estrutura de poder em mem\'oria conforme a distribui\c{c}\~ao dos cargos, abre vota\c{c}\~oes quando um cargo decis\'orio tem mais de um membro e controla o estado de guerra entre guildas.
+
+\begin{itemize}
+    \item \textbf{Plataformas:} Java Edition e Bedrock Edition (via Geyser e Floodgate).
+    \item \textbf{Cargos de hierarquia:} tr\^es n\'iveis (l\'ider, oficial e membro), sem limite m\'aximo ou m\'inimo de vagas por cargo (uma guilda pode ter m\'ultiplos l\'ideres ou nenhum).
+    \item \textbf{Guilda oficial:} pode ser criada com 1 jogador, mas s\'o passa a ser oficial a partir de 3 membros.
+\end{itemize}
+
+\section{Cargos de hierarquia}
+Um oficial n\~ao pode expulsar, promover ou rebaixar outro oficial nem o l\'ider. A gest\~ao de cargos e fun\c{c}\~oes \'e exclusiva do l\'ider. Quando houver 2 ou mais membros no mesmo cargo decis\'orio, as a\c{c}\~oes administrativas passam por vota\c{c}\~ao da maioria.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{>{\bfseries}l X X X}
+\toprule
+\rowcolor{softbg}
+Cargo & Gest\~ao e fun\c{c}\~oes & Base, identidade e diplomacia & Ba\'u e a\c{c}\~oes cr\'iticas \\
+\midrule
+L\'ider & Convida, expulsa qualquer cargo, promove/rebaixa (inclusive a l\'ider ou a si mesmo) e define ou aprova fun\c{c}\~oes. & Define e remove a home (\texttt{/g sethome}, \texttt{/g delhome}); edita nome, tag, cor, bandeira e entrada aberta (\texttt{/g aberta}); gerencia alian\c{c}as, rivais, neutralidade e pedidos de paz (\texttt{/g paz}). & Acesso total ao ba\'u (\texttt{/g bau}) e \`a base; transfere lideran\c{c}a e desfaz a guilda. \\
+\addlinespace
+Oficial & Convida e expulsa apenas membros; pode rebaixar a si mesmo para membro, mas n\~ao altera outros oficiais, o l\'ider ou fun\c{c}\~oes sem aprova\c{c}\~ao do l\'ider. & Pega c\'opia da bandeira (\texttt{/g bandeira pegar}) e consulta a home; pode propor alian\c{c}a ou marcar rival. & Acesso total ao ba\'u e \`a base; recebe alerta de invas\~ao; n\~ao pode negociar paz nem desfazer a guilda. \\
+\addlinespace
+Membro & Sem permiss\~ao de gest\~ao; pode pedir troca da pr\'opria fun\c{c}\~ao. & Consulta \texttt{/g home} e \texttt{/g info}; usa \texttt{/gc}; apenas visualiza a diplomacia. & Acesso total ao ba\'u e pode construir ou quebrar na base. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Cargos de fun\c{c}\~ao (ativos na safe area)}
+Os benef\'icios abaixo valem apenas dentro do raio de prote\c{c}\~ao da pr\'opria base (padr\~ao: 100 blocos). Nenhum efeito passivo sobrescreve ou apaga um efeito mais forte ou mais longo vindo de beacon ou po\c{c}\~ao.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{>{\bfseries}l X X}
+\toprule
+\rowcolor{softbg}
+Fun\c{c}\~ao & Efeito na base & Travas anti-exploit e balanceamento \\
+\midrule
+Construtor & Haste I passivo e -50\% de dano de queda. & N\~ao sobrescreve \textit{Haste II} de beacon. \\
+\addlinespace
+Sentinela & Resist\^encia I e velocidade I quando houver inimigo na base. & Buffer de 5s ap\'os sa\'ida do invasor; alerta na action bar a cada 3s; ignora aliados e bypass. \\
+\addlinespace
+Fazendeiro & 20\% de chance de drop extra na colheita. & Whitelist fechada (\texttt{age == maxAge}): trigo, cenoura, batata, beterraba e fungo do Nether. \\
+\addlinespace
+Ca\c{c}ador & 20\% de drop extra de animais e +20\% de dano em mobs e animais. & Sem for\c{c}a I em PvP; filtra apenas carne, couro, l\~a e pena em animais passivos. \\
+\addlinespace
+Minerador & Vis\~ao noturna abaixo de \texttt{Y=45} e 15\% de chance de +1 min\'erio bruto. & Ignora diamantes, detritos ancestrais, \textit{Silk Touch} e min\'erios colocados por jogadores. \\
+\addlinespace
+Alquimista & Regenera\c{c}\~ao I passiva e 25\% de chance de n\~ao consumir p\'o de blaze. & Desativa regenera\c{c}\~ao I por 15s ao entrar em PvP; valida intera\c{c}\~ao no suporte via PDC. \\
+\addlinespace
+Ferreiro & Resist\^encia ao fogo I e -20\% de n\'iveis na bigorna. & Custo m\'inimo de 1 n\'ivel na bigorna; n\~ao apaga po\c{c}\~ao real de maior dura\c{c}\~ao. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection*{Troca de fun\c{c}\~ao}
+\begin{itemize}
+    \item \texttt{/g funcao} --- mostra a fun\c{c}\~ao atual e pedidos pendentes (menu no Java ou formul\'ario no Bedrock).
+    \item \texttt{/g funcao pedir <funcao>} --- envia pedido de troca para o l\'ider.
+    \item \texttt{/g funcao definir <jogador> <funcao|nenhum>} --- exclusivo do l\'ider.
+    \item \texttt{/g funcao aprovar <jogador>} / \texttt{recusar <jogador>} --- exclusivo do l\'ider.
+\end{itemize}
+
+\newpage
+\section{Classifica\c{c}\~ao SGG (estruturas de poder)}
+Seja $L$ o n\'umero de l\'ideres, $O$ o de oficiais, $M$ o de membros e $T = L + O + M$ o total de integrantes. A avalia\c{c}\~ao segue exatamente a ordem abaixo:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{>{\bfseries}l c X}
+\toprule
+\rowcolor{softbg}
+Tipo & Sigla & Regra de classifica\c{c}\~ao (em ordem de prioridade) \\
+\midrule
+Em forma\c{c}\~ao & \texttt{FOR} & $T < 3$ (guilda ainda n\~ao oficial). \\
+Comuna & \texttt{COM} & $T \ge 3$ e $L = T$ (todos os integrantes s\~ao l\'ideres). \\
+Anarquia & \texttt{ANA} & $T \ge 3$ e $M = T$ (todos s\~ao membros; a guilda abre automaticamente). \\
+Militarismo & \texttt{MIL} & $T \ge 3$ e $L = 0, O > 0$ (sem l\'ider, comandada por oficiais). \\
+Autocracia & \texttt{AUT} & $T \ge 3$ e $L = 1, O = 0, M > 0$ (um l\'ider e os demais membros). \\
+Militarismo & \texttt{MIL} & $T \ge 3$ e $L \ge 1, O > 0, O > M$ (maioria de oficiais). \\
+Oligarquia & \texttt{OLI} & $T \ge 3$ e $L \ge 1, O > 0, O < M$ (minoria de oficiais). \\
+Rep\'ublica & \texttt{REP} & $T \ge 3$ e $L \ge 1, O = M$ (mesma quantidade de oficiais e membros). \\
+Oligarquia & \texttt{OLI} & Fallback: $T \ge 3$ e $L > 1, O = 0, M > 0$ (m\'ultiplos l\'ideres sem oficiais). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection*{Guilda aberta e formatos de chat}
+\begin{itemize}
+    \item \textbf{Guilda aberta:} coluna \texttt{is\_open} no SQLite (\texttt{/g aberta} e \texttt{/g entrar <tag|nome>}). Guildas em anarquia (\texttt{ANA}) ficam abertas automaticamente e voltam a fechar se deixarem o estado de anarquia.
+    \item \textbf{Chat global:} \texttt{[TAG] (TIP) <nickname>} --- ex.: \texttt{[LG] (COM) luisgbr1el}.
+    \item \textbf{Chat interno (\texttt{/gc}):} \texttt{[Hierarquia] (Fun\c{c}\~ao) <nickname>} --- ex.: \texttt{[L\'ider] (Construtor) luisgbr1el}. Sem fun\c{c}\~ao definida, exibe \texttt{[L\'ider] <nickname>}.
+\end{itemize}
+
+\section{Vota\c{c}\~ao da maioria}
+Quando uma a\c{c}\~ao administrativa parte de um cargo com 2 ou mais membros na guilda, a mudan\c{c}a n\~ao entra em vigor na hora: ela abre uma vota\c{c}\~ao persistida no SQLite (\texttt{guild\_votes}) e o proponente j\'a conta com voto \textbf{SIM}. Com apenas 1 membro no cargo, a a\c{c}\~ao \'e aplicada imediatamente.
+
+\begin{itemize}
+    \item \textbf{A\c{c}\~oes de l\'ider (quando h\'a 2+ l\'ideres):} expulsar, promover, rebaixar, transferir lideran\c{c}a, definir/aprovar/recusar fun\c{c}\~ao, definir/remover home, editar nome/tag/cor/bandeira, abrir/fechar entrada, desfazer guilda e diplomacia (aliada, rival, neutra e pedido de paz).
+    \item \textbf{A\c{c}\~oes de oficial (quando h\'a 2+ oficiais e o pedido parte de um oficial):} convidar ou expulsar membro, propor/aceitar alian\c{c}a, marcar rival e tornar neutra.
+    \item \textbf{Maioria e encerramento:} a proposta passa assim que $\text{SIM} > \lfloor \text{eleg\'iveis} / 2 \rfloor$ e \'e rejeitada assim que $\text{N\~AO} \ge \lceil \text{eleg\'iveis} / 2 \rceil$. Se expirar (padr\~ao: 30 minutos) ou empatar, \'e rejeitada.
+    \item \textbf{Controles e anti-spam:} n\~ao \'e permitido abrir duas vota\c{c}\~oes id\^enticas ao mesmo tempo; se um votante sair ou mudar de cargo, os eleg\'iveis e o resultado s\~ao recalculados. Comandos: \texttt{/g votacoes} (\texttt{/g votos}) e \texttt{/g votar <id> <sim|nao>}, al\'em de menus no Java e no Bedrock.
+\end{itemize}
+
+\section{Status "Em Guerra" e acordo de paz}
+Se um l\'ider ou oficial matar um l\'ider ou oficial de outra guilda em PvP (\texttt{PlayerDeathEvent}), as duas guildas entram automaticamente em guerra (\texttt{WAR}). Mortes dentro da mesma guilda ou envolvendo membros comuns n\~ao disparam guerra.
+
+\begin{itemize}
+    \item \textbf{Acordo m\'utuo:} a guerra s\'o termina quando os dois lados usam \texttt{/g paz <guilda>} (ou o bot\~ao correspondente em \texttt{/g diplomacia}). Se houver 2+ l\'ideres, o pedido de paz tamb\'em passa por vota\c{c}\~ao.
+    \item \textbf{Cancelamento:} antes de a outra guilda aceitar, o l\'ider pode retirar a proposta com \texttt{/g cancelarpaz <guilda>}. Quando ambos aceitam, as duas guildas voltam ao status neutro.
+\end{itemize}
+
+\subsection*{Placeholders (PlaceholderAPI)}
+\begin{itemize}
+    \item \texttt{\%lostguilds\_type\%} --- nome completo do tipo (ex.: \textit{Comuna}).
+    \item \texttt{\%lostguilds\_type\_tag\%} --- sigla de 3 letras (ex.: \texttt{COM}).
+    \item \texttt{\%lostguilds\_official\%} --- indica se j\'a possui 3 ou mais membros (\texttt{true}/\texttt{false}).
+    \item \texttt{\%lostguilds\_wars\%} --- quantidade de guerras ativas da guilda.
+    \item \texttt{\%lostguilds\_in\_war\%} --- indica se a guilda est\'a em guerra (\texttt{true}/\texttt{false}).
+    \item \texttt{\%lostguilds\_function\%} --- nome da fun\c{c}\~ao do jogador.
+\end{itemize}
+
+\end{document}

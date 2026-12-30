@@ -470,9 +470,8 @@ public final class BedrockForms {
     }
 
     private void openGuildRelationActionForm(Player player, Guild guild, Guild target) {
-        GuildRole actorRole = guild.getMember(player.getUniqueId())
-                .map(GuildMember::getRole)
-                .orElse(GuildRole.MEMBER);
+        GuildMember actorMember = guild.getMember(player.getUniqueId()).orElse(null);
+        boolean hasPeaceAuthority = guildManager.hasGuildAuthority(guild, actorMember);
         GuildRelationType current = guildManager.getRelation(guild.getId(), target.getId());
         boolean ownPeaceReq = guildManager.hasPeaceRequested(guild.getId(), target.getId());
         boolean otherPeaceReq = guildManager.hasPeaceRequested(target.getId(), guild.getId());
@@ -488,7 +487,7 @@ public final class BedrockForms {
         List<Runnable> actions = new ArrayList<>();
 
         if (current == GuildRelationType.WAR) {
-            if (actorRole == GuildRole.LEADER) {
+            if (hasPeaceAuthority) {
                 if (!ownPeaceReq) {
                     builder.button(otherPeaceReq
                             ? "§a§lAceitar Acordo de Paz\n§r§7Encerrar guerra e voltar a Neutra"

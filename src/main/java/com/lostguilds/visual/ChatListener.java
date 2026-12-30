@@ -61,6 +61,6 @@ public final class ChatListener implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        guildManager.disableGuildChat(event.getPlayer().getUniqueId());
+        guildManager.cleanupPlayerSession(event.getPlayer().getUniqueId());
     }
 }

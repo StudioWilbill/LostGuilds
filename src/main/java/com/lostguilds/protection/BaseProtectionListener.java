@@ -46,6 +46,7 @@ import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.Iterator;
 import java.util.List;
@@ -312,6 +313,11 @@ public final class BaseProtectionListener implements Listener {
         }
         event.setCancelled(true);
         notifyBlocked(player, owner);
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        notifyCooldowns.remove(event.getPlayer().getUniqueId());
     }
 
     private void filterProtectedBlocks(List<Block> blocks) {

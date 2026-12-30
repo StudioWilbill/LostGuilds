@@ -502,8 +502,8 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || actor.getRole() != GuildRole.LEADER) {
-            return OperationResult.fail("Apenas o Líder pode alterar a entrada aberta da guilda.");
+        if (!hasGuildAuthority(guild, actor)) {
+            return OperationResult.fail("Você não tem autoridade para alterar a entrada aberta da guilda.");
         }
         if (guild.getType() == GuildType.ANARQUIA && !open) {
             return OperationResult.fail("Guildas em Anarquia permanecem abertas automaticamente.");
@@ -512,8 +512,8 @@ public final class GuildManager {
             return OperationResult.fail(open ? "A guilda já está aberta." : "A guilda já está fechada.");
         }
 
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.SET_OPEN,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.SET_OPEN,
                     "open", Boolean.toString(open),
                     open ? "Abrir entrada livre da guilda" : "Fechar entrada livre da guilda");
         }
@@ -610,14 +610,14 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+        if (!hasGuildAuthority(guild, actor)) {
             return OperationResult.fail("Apenas o Líder pode desfazer a guilda.");
         }
         if (hasRemainingChestItems.test(guild)) {
             return OperationResult.fail("Esvazie o baú da guilda (/guild chest) antes de desfazer a guilda!");
         }
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.DISBAND_GUILD,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.DISBAND_GUILD,
                     "disband", "", "Desfazer a guilda " + guild.getName());
         }
         return disbandGuildInternal(guild, false);
@@ -678,7 +678,8 @@ public final class GuildManager {
         if (actorUuid.equals(targetUuid)) {
             return OperationResult.fail("Use a opção de sair para deixar a guilda.");
         }
-        if (!actor.getRole().canKick(target.getRole())) {
+        boolean hasLeaderlessAuthority = guild.getLeaderCount() == 0 && hasGuildAuthority(guild, actor);
+        if (!actor.getRole().canKick(target.getRole()) && !hasLeaderlessAuthority) {
             return OperationResult.fail("Você não tem permissão para expulsar esse membro.");
         }
 
@@ -731,7 +732,8 @@ public final class GuildManager {
                 && actorUuid.equals(targetUuid)
                 && actor.getRole() == GuildRole.OFFICER
                 && newRole == GuildRole.MEMBER;
-        if (actor == null || (!actor.getRole().canManageRoles() && !isSelfOfficerDemote)) {
+        boolean hasAuthority = hasGuildAuthority(guild, actor);
+        if (actor == null || (!hasAuthority && !isSelfOfficerDemote)) {
             return OperationResult.fail("Apenas o Líder pode alterar cargos.");
         }
         if (target == null) {
@@ -741,12 +743,12 @@ public final class GuildManager {
             return OperationResult.fail(target.getLastKnownName() + " já possui o cargo " + newRole.getDisplayName() + ".");
         }
 
-        if (!isSelfOfficerDemote && shouldRequireVote(guild, GuildRole.LEADER)) {
+        if (!isSelfOfficerDemote && shouldRequireVote(guild, actor.getRole())) {
             GuildVoteAction action = newRole.getWeight() > target.getRole().getWeight()
                     ? GuildVoteAction.PROMOTE_MEMBER
                     : GuildVoteAction.DEMOTE_MEMBER;
             String verb = action == GuildVoteAction.PROMOTE_MEMBER ? "Promover " : "Rebaixar ";
-            return openVote(guild, GuildRole.LEADER, actor, action,
+            return openVote(guild, actor.getRole(), actor, action,
                     targetUuid.toString(), targetUuid + ";" + newRole.name(),
                     verb + target.getLastKnownName() + " para " + newRole.getDisplayName());
         }
@@ -848,7 +850,7 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+        if (!hasGuildAuthority(guild, actor)) {
             return OperationResult.fail("Apenas o Líder pode definir ou alterar funções.");
         }
         GuildMember target = guild.getMember(targetUuid).orElse(null);
@@ -861,8 +863,8 @@ public final class GuildManager {
             return OperationResult.fail(target.getLastKnownName() + " já está com a função " + finalFunc.getDisplayName() + ".");
         }
 
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.SET_FUNCTION,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.SET_FUNCTION,
                     targetUuid.toString(), targetUuid + ";" + finalFunc.name(),
                     "Definir função de " + target.getLastKnownName() + " para " + finalFunc.getDisplayName());
         }
@@ -898,7 +900,7 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+        if (!hasGuildAuthority(guild, actor)) {
             return OperationResult.fail("Apenas o Líder pode aprovar solicitações de função.");
         }
         GuildMember target = guild.getMember(targetUuid).orElse(null);
@@ -910,8 +912,8 @@ public final class GuildManager {
             return OperationResult.fail("Não há solicitação de função pendente para &f" + target.getLastKnownName() + "&c.");
         }
 
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.APPROVE_FUNCTION,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.APPROVE_FUNCTION,
                     targetUuid.toString(), targetUuid.toString(),
                     "Aprovar função " + req.requestedFunction().getDisplayName() + " para " + target.getLastKnownName());
         }
@@ -947,7 +949,7 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+        if (!hasGuildAuthority(guild, actor)) {
             return OperationResult.fail("Apenas o Líder pode recusar solicitações de função.");
         }
         GuildFunctionRequest req = getPendingFunctionRequest(guild.getId(), targetUuid).orElse(null);
@@ -955,8 +957,8 @@ public final class GuildManager {
             return OperationResult.fail("Não há solicitação de função pendente para esse jogador.");
         }
 
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.REJECT_FUNCTION,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.REJECT_FUNCTION,
                     targetUuid.toString(), targetUuid.toString(),
                     "Recusar função de " + req.playerName());
         }
@@ -1065,7 +1067,7 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || !actor.getRole().canCustomize()) {
+        if (!hasGuildAuthority(guild, actor)) {
             return OperationResult.fail("Apenas o Líder pode personalizar o visual da guilda.");
         }
 
@@ -1082,8 +1084,8 @@ public final class GuildManager {
             return OperationResult.fail(tagError);
         }
 
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.UPDATE_APPEARANCE,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.UPDATE_APPEARANCE,
                     "appearance", finalName + "\n" + finalTag + "\n" + finalColor.name(),
                     "Alterar visual para [" + finalTag + "] " + finalName + " (" + finalColor.getDisplayName() + ")");
         }
@@ -1113,15 +1115,15 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || !actor.getRole().canCustomize()) {
+        if (!hasGuildAuthority(guild, actor)) {
             return OperationResult.fail("Apenas o Líder pode definir a bandeira da guilda.");
         }
         if (bannerData == null || bannerData.isBlank()) {
             return OperationResult.fail("Bandeira inválida.");
         }
 
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.SET_BANNER,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.SET_BANNER,
                     "banner", bannerData, "Definir nova bandeira da guilda");
         }
 
@@ -1147,15 +1149,15 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || !actor.getRole().canCustomize()) {
+        if (!hasGuildAuthority(guild, actor)) {
             return OperationResult.fail("Apenas o Líder pode remover a bandeira da guilda.");
         }
         if (!guild.hasBanner()) {
             return OperationResult.fail("Sua guilda ainda não possui uma bandeira definida.");
         }
 
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.CLEAR_BANNER,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.CLEAR_BANNER,
                     "banner", "", "Remover bandeira da guilda");
         }
 
@@ -1180,7 +1182,7 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+        if (!hasGuildAuthority(guild, actor)) {
             return OperationResult.fail("Apenas o Líder pode marcar as coordenadas da base da guilda.");
         }
         if (home == null || home.world() == null || home.world().isBlank()) {
@@ -1209,8 +1211,8 @@ public final class GuildManager {
             }
         }
 
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.SET_HOME,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.SET_HOME,
                     "home", home.world() + ";" + home.x() + ";" + home.y() + ";" + home.z(),
                     "Definir base em " + home.formatCoordinates());
         }
@@ -1241,15 +1243,15 @@ public final class GuildManager {
         }
         Guild guild = guildOpt.get();
         GuildMember actor = guild.getMember(actorUuid).orElse(null);
-        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+        if (!hasGuildAuthority(guild, actor)) {
             return OperationResult.fail("Apenas o Líder pode remover as coordenadas da base.");
         }
         if (!guild.hasHome()) {
             return OperationResult.fail("Sua guilda ainda não tem uma base marcada.");
         }
 
-        if (shouldRequireVote(guild, GuildRole.LEADER)) {
-            return openVote(guild, GuildRole.LEADER, actor, GuildVoteAction.CLEAR_HOME,
+        if (shouldRequireVote(guild, actor.getRole())) {
+            return openVote(guild, actor.getRole(), actor, GuildVoteAction.CLEAR_HOME,
                     "home", "", "Remover coordenadas da base");
         }
 
@@ -1311,7 +1313,8 @@ public final class GuildManager {
         }
         Guild own = guildOpt.get();
         GuildMember actor = own.getMember(actorUuid).orElse(null);
-        if (actor == null || !actor.getRole().canInvite()) {
+        boolean canDiplomacy = (actor != null && actor.getRole().canInvite()) || hasGuildAuthority(own, actor);
+        if (!canDiplomacy) {
             return OperationResult.fail("Só o Líder ou Oficiais podem definir alianças.");
         }
         if (own.getId().equals(targetGuildId)) {
@@ -1380,7 +1383,8 @@ public final class GuildManager {
         }
         Guild own = guildOpt.get();
         GuildMember actor = own.getMember(actorUuid).orElse(null);
-        if (actor == null || !actor.getRole().canInvite()) {
+        boolean canDiplomacy = (actor != null && actor.getRole().canInvite()) || hasGuildAuthority(own, actor);
+        if (!canDiplomacy) {
             return OperationResult.fail("Só o Líder ou Oficiais podem aceitar alianças.");
         }
         Guild requester = guildsById.get(requesterGuildId);
@@ -1457,7 +1461,8 @@ public final class GuildManager {
         }
         Guild own = guildOpt.get();
         GuildMember actor = own.getMember(actorUuid).orElse(null);
-        if (actor == null || !actor.getRole().canInvite()) {
+        boolean canDiplomacy = (actor != null && actor.getRole().canInvite()) || hasGuildAuthority(own, actor);
+        if (!canDiplomacy) {
             return OperationResult.fail("Só o Líder ou Oficiais podem marcar rivais.");
         }
         if (own.getId().equals(targetGuildId)) {
@@ -1521,7 +1526,8 @@ public final class GuildManager {
         }
         Guild own = guildOpt.get();
         GuildMember actor = own.getMember(actorUuid).orElse(null);
-        if (actor == null || !actor.getRole().canInvite()) {
+        boolean canDiplomacy = (actor != null && actor.getRole().canInvite()) || hasGuildAuthority(own, actor);
+        if (!canDiplomacy) {
             return OperationResult.fail("Só o Líder ou Oficiais podem alterar a diplomacia.");
         }
         Guild target = guildsById.get(targetGuildId);
@@ -1676,7 +1682,7 @@ public final class GuildManager {
         }
         Guild own = guildOpt.get();
         GuildMember actor = own.getMember(actorUuid).orElse(null);
-        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+        if (!hasGuildAuthority(own, actor)) {
             return OperationResult.fail("Apenas o Líder pode solicitar ou aceitar acordo de paz.");
         }
         Guild target = guildsById.get(targetGuildId);
@@ -1690,8 +1696,8 @@ public final class GuildManager {
             return OperationResult.fail("Sua guilda já enviou um pedido de paz para " + target.getName() + ". Aguarde a resposta deles.");
         }
 
-        if (shouldRequireVote(own, GuildRole.LEADER)) {
-            return openVote(own, GuildRole.LEADER, actor, GuildVoteAction.REQUEST_PEACE,
+        if (shouldRequireVote(own, actor.getRole())) {
+            return openVote(own, actor.getRole(), actor, GuildVoteAction.REQUEST_PEACE,
                     targetGuildId.toString(), targetGuildId.toString(),
                     "Acordo de paz com [" + target.getTag() + "] " + target.getName());
         }
@@ -1741,7 +1747,7 @@ public final class GuildManager {
         }
         Guild own = guildOpt.get();
         GuildMember actor = own.getMember(actorUuid).orElse(null);
-        if (actor == null || actor.getRole() != GuildRole.LEADER) {
+        if (!hasGuildAuthority(own, actor)) {
             return OperationResult.fail("Apenas o Líder pode cancelar um pedido de paz.");
         }
         if (!hasPeaceRequested(own.getId(), targetGuildId)) {
@@ -1772,6 +1778,18 @@ public final class GuildManager {
 
     // ==================== SGG FASE 2: SISTEMA DE VOTACAO ====================
 
+    public GuildRole getEffectiveDecisionRole(Guild guild) {
+        if (guild.getLeaderCount() > 0) {
+            return GuildRole.LEADER;
+        }
+        boolean hasOfficer = guild.getMembers().stream().anyMatch(m -> m.getRole() == GuildRole.OFFICER);
+        return hasOfficer ? GuildRole.OFFICER : GuildRole.MEMBER;
+    }
+
+    public boolean hasGuildAuthority(Guild guild, GuildMember actor) {
+        return guild != null && actor != null && actor.getRole() == getEffectiveDecisionRole(guild);
+    }
+
     public boolean shouldRequireVote(Guild guild, GuildRole actorRole) {
         if (!settings.sggVotingEnabled() || guild == null || actorRole == null) {
             return false;
@@ -1780,9 +1798,6 @@ public final class GuildManager {
             return false;
         }
         if (actorRole == GuildRole.OFFICER && !settings.sggRequireVoteForOfficerActions()) {
-            return false;
-        }
-        if (actorRole == GuildRole.MEMBER) {
             return false;
         }
         int count = 0;
@@ -2120,6 +2135,17 @@ public final class GuildManager {
 
     public void disableGuildChat(UUID playerUuid) {
         guildChatToggled.remove(playerUuid);
+    }
+
+    public void cleanupPlayerSession(UUID playerUuid) {
+        guildChatToggled.remove(playerUuid);
+        Long last = lastFunctionChangeAt.get(playerUuid);
+        if (last != null) {
+            int cooldownSeconds = settings.functionChangeCooldownSeconds();
+            if (cooldownSeconds <= 0 || System.currentTimeMillis() - last >= cooldownSeconds * 1000L) {
+                lastFunctionChangeAt.remove(playerUuid);
+            }
+        }
     }
 
     private String validateName(String name, UUID ignoreGuildId) {

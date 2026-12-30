@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 public final class JavaGui implements Listener {
     private final LostGuildsPlugin plugin;
@@ -345,21 +346,29 @@ public final class JavaGui implements Listener {
         player.openInventory(inv);
     }
 
+    private static final int PAGE_SIZE = 45;
+
     private void openMembersMenu(Player player, Guild guild) {
+        openMembersMenu(player, guild, 0);
+    }
+
+    private void openMembersMenu(Player player, Guild guild, int requestedPage) {
         GuildRole actorRole = guild.getMember(player.getUniqueId())
                 .map(GuildMember::getRole)
                 .orElse(GuildRole.MEMBER);
+
+        List<GuildMember> members = guild.getMembersSorted();
+        int page = clampPage(requestedPage, members.size());
+        int start = page * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, members.size());
 
         MenuHolder holder = new MenuHolder();
         Inventory inv = Bukkit.createInventory(holder, 54, visualManager.colorize("&b&lMembros - " + guild.getTag()));
         holder.setInventory(inv);
 
-        List<GuildMember> members = guild.getMembersSorted();
         int slot = 0;
-        for (GuildMember member : members) {
-            if (slot >= 45) {
-                break;
-            }
+        for (int i = start; i < end; i++) {
+            GuildMember member = members.get(i);
             boolean online = Bukkit.getPlayer(member.getUuid()) != null;
             List<String> lore = new java.util.ArrayList<>();
             lore.add("&7Cargo: &f" + member.getRole().getDisplayName());
@@ -401,22 +410,24 @@ public final class JavaGui implements Listener {
                 } else if (canKick && click.getClick() == ClickType.SHIFT_RIGHT) {
                     OperationResult<GuildMember> res = guildManager.kickMember(player.getUniqueId(), member.getUuid());
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                    openMembersMenu(player, guild);
+                    openMembersMenu(player, guild, page);
                 } else if (canPromote && click.getClick().isLeftClick()) {
                     GuildRole nextRole = member.getRole() == GuildRole.MEMBER ? GuildRole.OFFICER : GuildRole.LEADER;
                     OperationResult<GuildMember> res = guildManager.setMemberRole(player.getUniqueId(), member.getUuid(), nextRole);
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                    openMembersMenu(player, guild);
+                    openMembersMenu(player, guild, page);
                 } else if (canDemote && click.getClick().isRightClick()) {
                     GuildRole prevRole = member.getRole() == GuildRole.LEADER ? GuildRole.OFFICER : GuildRole.MEMBER;
                     OperationResult<GuildMember> res = guildManager.setMemberRole(player.getUniqueId(), member.getUuid(), prevRole);
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                    openMembersMenu(player, guild);
+                    openMembersMenu(player, guild, page);
                 }
             });
         }
 
-        setButton(holder, inv, 49, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openMainMenu(player));
+        addPaginationControls(holder, inv, page, members.size(),
+                nextPage -> openMembersMenu(player, guild, nextPage),
+                () -> openMainMenu(player));
         player.openInventory(inv);
     }
 
@@ -702,17 +713,23 @@ public final class JavaGui implements Listener {
     }
 
     public void openGuildListMenu(Player player) {
+        openGuildListMenu(player, 0);
+    }
+
+    public void openGuildListMenu(Player player, int requestedPage) {
+        boolean hasGuild = guildManager.getGuildOf(player.getUniqueId()).isPresent();
+        List<Guild> guilds = guildManager.getAllGuilds();
+        int page = clampPage(requestedPage, guilds.size());
+        int start = page * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, guilds.size());
+
         MenuHolder holder = new MenuHolder();
         Inventory inv = Bukkit.createInventory(holder, 54, visualManager.colorize("&6&lGuildas do Servidor"));
         holder.setInventory(inv);
 
-        boolean hasGuild = guildManager.getGuildOf(player.getUniqueId()).isPresent();
-        List<Guild> guilds = guildManager.getAllGuilds();
         int slot = 0;
-        for (Guild g : guilds) {
-            if (slot >= 45) {
-                break;
-            }
+        for (int i = start; i < end; i++) {
+            Guild g = guilds.get(i);
             String leaderName = g.getLeader().map(GuildMember::getLastKnownName).orElse("Nenhum");
             String itemName = g.getColor().getLegacyCode() + "[" + g.getTag() + "] &f" + g.getName();
             List<String> lore = new java.util.ArrayList<>();
@@ -752,32 +769,40 @@ public final class JavaGui implements Listener {
             inv.setItem(22, createItem(Material.BARRIER, "&7Nenhuma guilda criada ainda", List.of()));
         }
 
-        setButton(holder, inv, 49, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openMainMenu(player));
+        addPaginationControls(holder, inv, page, guilds.size(),
+                nextPage -> openGuildListMenu(player, nextPage),
+                () -> openMainMenu(player));
         player.openInventory(inv);
     }
 
     public void openDiplomacyMenu(Player player, Guild guild) {
-        GuildRole actorRole = guild.getMember(player.getUniqueId())
-                .map(GuildMember::getRole)
-                .orElse(GuildRole.MEMBER);
-        boolean canEdit = actorRole.canInvite();
+        openDiplomacyMenu(player, guild, 0);
+    }
+
+    public void openDiplomacyMenu(Player player, Guild guild, int requestedPage) {
+        GuildMember actorMember = guild.getMember(player.getUniqueId()).orElse(null);
+        GuildRole actorRole = actorMember != null ? actorMember.getRole() : GuildRole.MEMBER;
+        boolean hasPeaceAuthority = guildManager.hasGuildAuthority(guild, actorMember);
+        boolean canEdit = actorRole.canInvite() || hasPeaceAuthority;
+
+        List<Guild> others = guildManager.getAllGuilds().stream()
+                .filter(g -> !g.getId().equals(guild.getId()))
+                .toList();
+        int page = clampPage(requestedPage, others.size());
+        int start = page * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, others.size());
 
         MenuHolder holder = new MenuHolder();
         Inventory inv = Bukkit.createInventory(holder, 54, visualManager.colorize("&3&lDiplomacia - " + guild.getTag()));
         holder.setInventory(inv);
 
-        List<Guild> others = guildManager.getAllGuilds().stream()
-                .filter(g -> !g.getId().equals(guild.getId()))
-                .toList();
         var pendingFrom = guildManager.getPendingAllyRequests(guild.getId()).stream()
                 .map(r -> r.requesterGuildId())
                 .collect(java.util.stream.Collectors.toSet());
 
         int slot = 0;
-        for (Guild other : others) {
-            if (slot >= 45) {
-                break;
-            }
+        for (int i = start; i < end; i++) {
+            Guild other = others.get(i);
             GuildRelationType rel = guildManager.getRelation(guild.getId(), other.getId());
             boolean hasRequest = pendingFrom.contains(other.getId());
             boolean ownPeaceReq = guildManager.hasPeaceRequested(guild.getId(), other.getId());
@@ -800,7 +825,7 @@ public final class JavaGui implements Listener {
             if (canEdit) {
                 lore.add("");
                 if (rel == GuildRelationType.WAR) {
-                    if (actorRole == GuildRole.LEADER) {
+                    if (hasPeaceAuthority) {
                         if (!ownPeaceReq) {
                             lore.add(otherPeaceReq
                                     ? "&aClique esquerdo: &7Aceitar acordo de paz"
@@ -809,7 +834,7 @@ public final class JavaGui implements Listener {
                             lore.add("&eClique direito: &7Cancelar pedido de paz");
                         }
                     } else {
-                        lore.add("&7Apenas Líderes podem negociar paz");
+                        lore.add("&7Sem autoridade para negociar paz");
                     }
                 } else {
                     if (rel != GuildRelationType.ALLY) {
@@ -837,8 +862,8 @@ public final class JavaGui implements Listener {
                     return;
                 }
                 if (rel == GuildRelationType.WAR) {
-                    if (actorRole != GuildRole.LEADER) {
-                        visualManager.send(player, "&cApenas o Líder pode negociar paz.");
+                    if (!hasPeaceAuthority) {
+                        visualManager.send(player, "&cVocê não tem autoridade para negociar paz.");
                         return;
                     }
                     if (ownPeaceReq && click.getClick().isRightClick()) {
@@ -848,7 +873,7 @@ public final class JavaGui implements Listener {
                         OperationResult<GuildRelationType> res = guildManager.requestOrAcceptPeace(player.getUniqueId(), other.getId());
                         visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
                     }
-                    openDiplomacyMenu(player, guild);
+                        openDiplomacyMenu(player, guild, page);
                     return;
                 }
                 if (click.getClick() == ClickType.SHIFT_RIGHT) {
@@ -861,7 +886,7 @@ public final class JavaGui implements Listener {
                     OperationResult<GuildRelationType> res = guildManager.requestOrAcceptAlly(player.getUniqueId(), other.getId());
                     visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
                 }
-                openDiplomacyMenu(player, guild);
+                openDiplomacyMenu(player, guild, page);
             });
         }
 
@@ -869,22 +894,30 @@ public final class JavaGui implements Listener {
             inv.setItem(22, createItem(Material.BARRIER, "&7Nenhuma outra guilda no servidor", List.of()));
         }
 
-        setButton(holder, inv, 49, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openMainMenu(player));
+        addPaginationControls(holder, inv, page, others.size(),
+                nextPage -> openDiplomacyMenu(player, guild, nextPage),
+                () -> openMainMenu(player));
         player.openInventory(inv);
     }
 
     public void openVotesMenu(Player player, Guild guild) {
+        openVotesMenu(player, guild, 0);
+    }
+
+    public void openVotesMenu(Player player, Guild guild, int requestedPage) {
+        List<GuildVote> votes = guildManager.getActiveVotes(guild.getId());
+        int page = clampPage(requestedPage, votes.size());
+        int start = page * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, votes.size());
+
         MenuHolder holder = new MenuHolder();
         Inventory inv = Bukkit.createInventory(holder, 54, visualManager.colorize("&e&lVotações - " + guild.getTag()));
         holder.setInventory(inv);
 
-        List<GuildVote> votes = guildManager.getActiveVotes(guild.getId());
         long now = System.currentTimeMillis();
         int slot = 0;
-        for (GuildVote vote : votes) {
-            if (slot >= 45) {
-                break;
-            }
+        for (int i = start; i < end; i++) {
+            GuildVote vote = votes.get(i);
             boolean eligible = vote.isEligible(player.getUniqueId());
             Boolean ownBallot = vote.getBallot(player.getUniqueId());
             long minsLeft = Math.max(1L, (vote.getExpiresAt() - now + 59_999L) / 60_000L);
@@ -919,7 +952,7 @@ public final class JavaGui implements Listener {
                             boolean approve = click.getClick().isLeftClick();
                             OperationResult<GuildVote> res = guildManager.castVote(player.getUniqueId(), vote.getId(), approve);
                             visualManager.send(player, (res.success() ? "&a" : "&c") + res.message());
-                            openVotesMenu(player, guild);
+                            openVotesMenu(player, guild, page);
                         }
                     });
         }
@@ -928,8 +961,35 @@ public final class JavaGui implements Listener {
             inv.setItem(22, createItem(Material.BARRIER, "&7Nenhuma votação aberta", List.of()));
         }
 
-        setButton(holder, inv, 49, createItem(Material.ARROW, "&7Voltar", List.of()), click -> openMainMenu(player));
+        addPaginationControls(holder, inv, page, votes.size(),
+                nextPage -> openVotesMenu(player, guild, nextPage),
+                () -> openMainMenu(player));
         player.openInventory(inv);
+    }
+
+    private int clampPage(int requestedPage, int totalItems) {
+        int maxPage = totalItems <= 0 ? 0 : (totalItems - 1) / PAGE_SIZE;
+        return Math.max(0, Math.min(requestedPage, maxPage));
+    }
+
+    private void addPaginationControls(
+            MenuHolder holder,
+            Inventory inv,
+            int page,
+            int totalItems,
+            IntConsumer onPageChange,
+            Runnable onBack
+    ) {
+        if (page > 0) {
+            setButton(holder, inv, 45, createItem(Material.ARROW, "&ePágina Anterior", List.of("&7Página " + page)),
+                    click -> onPageChange.accept(page - 1));
+        }
+        setButton(holder, inv, 49, createItem(Material.ARROW, "&7Voltar", List.of()),
+                click -> onBack.run());
+        if ((page + 1) * PAGE_SIZE < totalItems) {
+            setButton(holder, inv, 53, createItem(Material.ARROW, "&ePróxima Página", List.of("&7Página " + (page + 2))),
+                    click -> onPageChange.accept(page + 1));
+        }
     }
 
     private void openConfirmMenu(Player player, String title, Runnable onConfirm) {

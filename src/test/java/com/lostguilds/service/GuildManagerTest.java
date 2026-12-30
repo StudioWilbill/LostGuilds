@@ -536,8 +536,9 @@ class GuildManagerTest {
         assertTrue(manager.setMemberRole(leader, leader, GuildRole.OFFICER).success());
         assertEquals(GuildType.MILITARISMO, guild.getType());
 
-        // Officer cannot demote another Officer, but CAN demote self to MEMBER
-        assertFalse(manager.setMemberRole(officer, leader, GuildRole.MEMBER).success());
+        // In MILITARISMO (0L, 2O), demoting another Officer requires Officer vote (not applied immediately); self-demote is immediate
+        assertNull(manager.setMemberRole(officer, leader, GuildRole.MEMBER).value());
+        assertEquals(GuildRole.OFFICER, guild.getMember(leader).orElseThrow().getRole());
         assertTrue(manager.setMemberRole(officer, officer, GuildRole.MEMBER).success()); // (0L, 1O, 3M) -> MILITARISMO
         assertEquals(GuildType.MILITARISMO, guild.getType());
 
@@ -730,5 +731,46 @@ class GuildManagerTest {
         assertFalse(reloaded.isInWar(guildB.getId()));
         assertEquals(GuildRelationType.NEUTRAL, reloaded.getRelation(guildA.getId(), guildB.getId()));
         assertEquals(GuildRelationType.NEUTRAL, reloaded.getRelation(guildB.getId(), guildA.getId()));
+    }
+
+    @Test
+    void leaderlessAnarchyAndMilitarismCanNegotiatePeaceAndElectLeaderViaVote() {
+        UUID a1 = UUID.randomUUID();
+        UUID a2 = UUID.randomUUID();
+        UUID a3 = UUID.randomUUID();
+        UUID b1 = UUID.randomUUID();
+
+        Guild guildA = manager.createGuild(a1, "A1", "Anarquica", "ANA", GuildColor.YELLOW).value();
+        manager.invitePlayer(a1, "A1", a2, "A2");
+        manager.acceptInvite(a2, "A2", guildA.getId());
+        manager.invitePlayer(a1, "A1", a3, "A3");
+        manager.acceptInvite(a3, "A3", guildA.getId());
+        Guild guildB = manager.createGuild(b1, "B1", "Ordem", "ORD", GuildColor.BLUE).value();
+
+        // Start war via Officer/Leader kill before demoting a1
+        assertTrue(manager.handlePvpKill(a1, b1));
+        assertTrue(manager.isInWar(guildA.getId()));
+
+        // Demote a1 to MEMBER -> guildA becomes ANARQUIA (0L, 0O, 3M)
+        assertTrue(manager.setMemberRole(a1, a1, GuildRole.MEMBER).success());
+        assertEquals(GuildType.ANARQUIA, guildA.getType());
+
+        // In ANARQUIA, any member can propose peace, opening a majority vote among all 3 members
+        assertTrue(manager.requestOrAcceptPeace(a2, guildB.getId()).success());
+        assertFalse(manager.hasPeaceRequested(guildA.getId(), guildB.getId()));
+        int peaceVoteId = manager.getActiveVotes(guildA.getId()).get(0).getId();
+        assertTrue(manager.castVote(a3, peaceVoteId, true).success()); // 2/3 majority
+        assertTrue(manager.hasPeaceRequested(guildA.getId(), guildB.getId()));
+
+        // Guild B accepts -> war ends
+        assertTrue(manager.requestOrAcceptPeace(b1, guildA.getId()).success());
+        assertFalse(manager.isInWar(guildA.getId()));
+
+        // In ANARQUIA, members can also vote to elect a Leader
+        assertTrue(manager.setMemberRole(a1, a1, GuildRole.LEADER).success());
+        int electVoteId = manager.getActiveVotes(guildA.getId()).get(0).getId();
+        assertTrue(manager.castVote(a2, electVoteId, true).success()); // 2/3 majority
+        assertEquals(GuildRole.LEADER, guildA.getMember(a1).orElseThrow().getRole());
+        assertEquals(GuildType.AUTOCRACIA, guildA.getType());
     }
 }
