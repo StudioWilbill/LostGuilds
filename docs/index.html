@@ -93,7 +93,6 @@
             <span class="tab-title">Documentação</span>
             <span class="tab-hint">Regras técnicas do SGG e cargos</span>
           </span>
-          <span class="tab-badge tab-badge--tech">sgg.tex</span>
         </button>
       </div>
     </div>
@@ -464,94 +463,24 @@
             </div>
           </div>
 
-          <div id="updates-content" class="release-list">
-            <article class="release-card">
-              <div class="release-head">
-                <h3 class="release-title">Sistema Genérico de Guildas (SGG), votações e guerra automática</h3>
-                <div class="release-meta">
-                  <span class="release-version">v1.2.0</span>
-                  <span class="release-date">30/12/2026</span>
-                </div>
-              </div>
-              <ul class="release-items">
-                <li><strong>Classificação automática de governo:</strong> a guilda passa a receber tipo e sigla próprios conforme a distribuição de cargos: <code>Em Formação [FOR]</code>, <code>Autocracia [AUT]</code>, <code>Militarismo [MIL]</code>, <code>Oligarquia [OLI]</code>, <code>República [REP]</code>, <code>Comuna [COM]</code> e <code>Anarquia [ANA]</code>.</li>
-                <li><strong>Múltiplos Líderes ou nenhum Líder:</strong> sem Líderes na guilda, a autoridade administrativa passa para os Oficiais (<code>Militarismo</code>) ou para todos os Membros (<code>Anarquia</code>).</li>
-                <li><strong>Votação por maioria estrita:</strong> quando o cargo de decisão reúne 2 ou mais pessoas, ações importantes abrem votação salva em SQLite pelos comandos <code>/g votacoes</code> e <code>/g votar &lt;id&gt; &lt;sim|nao&gt;</code>.</li>
-                <li><strong>Guilda aberta:</strong> o comando <code>/g aberta</code> libera entrada livre sem convite pelo <code>/g entrar &lt;tag|nome&gt;</code>; guildas em <code>Anarquia</code> ficam abertas automaticamente.</li>
-                <li><strong>Guerra automática e acordo de paz:</strong> abater um Líder ou Oficial de outra guilda coloca os dois lados em guerra automática até que ambos confirmem o <code>/g paz &lt;tag|nome&gt;</code>.</li>
-                <li><strong>Safe Area reforçada:</strong> a proteção de base agora também bloqueia pistões cruzando a borda, fluxo de líquidos, dispensers, pisoteio de plantações e dano em molduras, armor stands, animais e aldeões.</li>
-                <li><strong>Baú de espólio melhorado:</strong> o baú duplo da morte ficou protegido contra explosões e passa a reutilizar o baú já existente do jogador na base em vez de criar outro.</li>
-                <li><strong>SQLite assíncrono e novos placeholders:</strong> escritas do baú da guilda e das votações passaram para uma fila assíncrona em segundo plano, junto dos placeholders <code>%lostguilds_type%</code>, <code>%lostguilds_type_tag%</code>, <code>%lostguilds_official%</code>, <code>%lostguilds_wars%</code> e <code>%lostguilds_in_war%</code>.</li>
-              </ul>
-            </article>
-
-            <article class="release-card">
-              <div class="release-head">
-                <h3 class="release-title">Sete funções exclusivas dentro da Safe Area</h3>
-                <div class="release-meta">
-                  <span class="release-version">v1.2.0</span>
-                  <span class="release-date">28/12/2026</span>
-                </div>
-              </div>
-              <ul class="release-items">
-                <li><strong>1 cargo de hierarquia + 1 função opcional:</strong> cada membro pode assumir uma função entre <code>Construtor</code>, <code>Sentinela</code>, <code>Fazendeiro</code>, <code>Caçador</code>, <code>Minerador</code>, <code>Alquimista</code> e <code>Ferreiro</code>.</li>
-                <li><strong>Bônus apenas na própria base:</strong> os efeitos das funções funcionam somente dentro da área protegida da própria guilda.</li>
-                <li><strong>Troca com aprovação e comando dedicado:</strong> o comando <code>/g funcao</code> abre o menu de funções e envia pedidos de troca para a liderança aprovar, com cooldown configurável e placeholder <code>%lostguilds_function%</code>.</li>
-                <li><strong>Ajuste no Sentinela:</strong> o intervalo da tarefa de vigilância e o cooldown de alerta contra invasores foram calibrados para reduzir trabalho desnecessário no servidor.</li>
-              </ul>
-            </article>
-
-            <article class="release-card">
-              <div class="release-head">
-                <h3 class="release-title">Safe Area, baú de recuperação na morte e Boss Bar global</h3>
-                <div class="release-meta">
-                  <span class="release-version">v1.1.0</span>
-                  <span class="release-date">24 e 25/12/2026</span>
-                </div>
-              </div>
-              <ul class="release-items">
-                <li><strong>Proteção da base (Safe Area):</strong> definir a base com <code>/g sethome</code> ativa um raio configurável (padrão de 100 blocos) contra quebra de blocos, fogo, explosões e acesso a baús por não membros, impedindo bases sobrepostas.</li>
-                <li><strong>Coordenadas sem teleporte:</strong> o comando <code>/g home</code> mostra apenas as coordenadas da base no chat para manter a caminhada no survival.</li>
-                <li><strong>Baú de espólio ao morrer:</strong> com a base marcada, os itens do inventário, armadura e mão secundária vão para um baú duplo de 54 slots na cor da guilda, exclusivo do dono e imune a funis.</li>
-                <li><strong>Avisos na Boss Bar:</strong> administradores ganharam os comandos <code>/aviso</code> e <code>/pararaviso</code> com suporte a cores <code>&amp;</code> e exibição automática para quem entrar no servidor durante o comunicado.</li>
-              </ul>
-            </article>
-
-            <article class="release-card">
-              <div class="release-head">
-                <h3 class="release-title">Base do plugin, baú da guilda e crossplay Java + Bedrock</h3>
-                <div class="release-meta">
-                  <span class="release-version">v1.0.0</span>
-                  <span class="release-date">Nov e Dez/2026</span>
-                </div>
-              </div>
-              <ul class="release-items">
-                <li><strong>Identidade visual e cargos:</strong> criação de guildas com tag de 2 a 5 caracteres em 12 cores no chat, TAB e acima da cabeça, bandeira oficial salva direto do tear e cargos de Líder, Oficial e Membro.</li>
-                <li><strong>Menus nativos por plataforma:</strong> o comando <code>/g</code> abre menu de baú clicável no Java e formulários nativos via Floodgate no Bedrock.</li>
-                <li><strong>Baú compartilhado e chat fechado:</strong> inventário virtual de 27 slots em <code>/g chest</code> salvo em SQLite com proteção contra duplicação, além do canal privado <code>/gc</code> e diplomacia entre alianças e rivais.</li>
-              </ul>
-            </article>
-          </div>
+          <div id="updates-content" class="release-list"></div>
         </div>
       </section>
     </div>
 
     <!-- ====================================================================
-         ABA 3: DOCUMENTAÇÃO TÉCNICA (Renderizada ao vivo de docs/sgg.tex)
+         ABA 3: DOCUMENTAÇÃO TÉCNICA
          ==================================================================== -->
     <div id="painel-documentacao" role="tabpanel" aria-labelledby="tab-documentacao" hidden>
       <section class="subview-hero">
         <div class="container subview-hero-inner">
           <div>
-            <p class="hero-compat">Especificação técnica para donos de servidor | Renderizado de sgg.tex</p>
+            <p class="hero-compat">Especificação técnica para donos de servidor</p>
             <h2 class="subview-hero-title">Documentação SGG e cargos</h2>
             <p class="subview-hero-sub">
-              Regras exatas de prioridade de governo, fórmulas de votação por maioria, permissões por cargo e travas anti-exploit lidas direto do documento LaTeX do repositório.
+              Regras de prioridade de governo, fórmulas de votação por maioria, permissões por cargo e travas anti-exploit.
             </p>
           </div>
-          <a class="btn btn--gold" href="sgg.tex" target="_blank" rel="noopener noreferrer">
-            Ver arquivo sgg.tex bruto
-          </a>
         </div>
       </section>
 
@@ -570,17 +499,11 @@
             </div>
 
             <ul id="doc-toc" class="doc-toc-list" hidden></ul>
-
-            <div class="doc-source-meta">
-              Fonte sincronizada automaticamente com o arquivo LaTeX:
-              <br>
-              <a class="doc-source-link" href="sgg.tex" target="_blank" rel="noopener noreferrer">docs/sgg.tex</a>
-            </div>
           </aside>
 
           <article class="doc-paper" aria-live="polite">
-            <!-- Skeleton completo do documento LaTeX e tabelas -->
-            <div id="doc-skeleton" aria-label="Carregando e renderizando sgg.tex">
+            <!-- Skeleton completo da documentação e tabelas -->
+            <div id="doc-skeleton" aria-label="Carregando documentação">
               <span class="sk-block sk-line sk-line--title"></span>
               <span class="sk-block sk-line"></span>
               <span class="sk-block sk-line sk-line--med"></span>

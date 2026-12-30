@@ -474,6 +474,119 @@
   const updatesSkeleton = document.getElementById("updates-skeleton");
   const updatesContent = document.getElementById("updates-content");
   let updatesHydrated = false;
+  let updatesLoading = false;
+
+  const formatReleaseInline = (text) => {
+    const codeTokens = [];
+    let working = String(text || "").replace(/`([^`]+)`/g, (_m, code) => {
+      const idx = codeTokens.length;
+      codeTokens.push("<code>" + escapeHtml(code) + "</code>");
+      return "%%RCODE" + idx + "%%";
+    });
+    working = escapeHtml(working);
+    working = working.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    working = working.replace(/%%RCODE(\d+)%%/g, (_m, idx) => codeTokens[Number(idx)] || "");
+    return working;
+  };
+
+  const renderReleaseBody = (markdown) => {
+    const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
+    let html = "";
+    let inList = false;
+
+    const closeList = () => {
+      if (inList) {
+        html += "</ul>";
+        inList = false;
+      }
+    };
+
+    lines.forEach((rawLine) => {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        closeList();
+        return;
+      }
+
+      const headingMatch = trimmed.match(/^#{2,4}\s+(.+)$/);
+      if (headingMatch) {
+        closeList();
+        html += '<p style="margin:12px 0 6px;font-weight:700;color:var(--ink);">' + formatReleaseInline(headingMatch[1]) + "</p>";
+        return;
+      }
+
+      const bulletMatch = trimmed.match(/^[-*]\s+(.+)$/);
+      if (bulletMatch) {
+        if (!inList) {
+          html += '<ul class="release-items">';
+          inList = true;
+        }
+        html += "<li>" + formatReleaseInline(bulletMatch[1]) + "</li>";
+        return;
+      }
+
+      closeList();
+      html += '<p style="margin:6px 0;color:var(--ink-soft);">' + formatReleaseInline(trimmed) + "</p>";
+    });
+
+    closeList();
+    return html;
+  };
+
+  const loadGithubReleases = async () => {
+    if (updatesHydrated || updatesLoading || !updatesContent) return;
+    updatesLoading = true;
+    if (updatesSkeleton) updatesSkeleton.hidden = false;
+    updatesContent.hidden = true;
+
+    try {
+      const resp = await fetch("https://api.github.com/repos/StudioWilbill/LostGuilds/releases", {
+        headers: { Accept: "application/vnd.github+json" }
+      });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const releases = (await resp.json()).filter((r) => !r.draft);
+
+      if (releases.length === 0) {
+        updatesContent.innerHTML =
+          '<article class="release-card"><p>Nenhuma release publicada ainda.</p></article>';
+      } else {
+        updatesContent.innerHTML = releases
+          .map((rel) => {
+            const rawTag = (rel.tag_name || "").trim();
+            const versionLabel = /^v/i.test(rawTag) ? rawTag : "v" + rawTag;
+            const rawName = (rel.name || "").trim();
+            const title = rawName && rawName !== rawTag && rawName !== versionLabel
+              ? rawName
+              : "Lost Guilds " + versionLabel;
+            const dateLabel = rel.published_at
+              ? new Date(rel.published_at).toLocaleDateString("pt-BR")
+              : "";
+
+            return (
+              '<article class="release-card">' +
+              '<div class="release-head">' +
+              '<h3 class="release-title">' + escapeHtml(title) + "</h3>" +
+              '<div class="release-meta">' +
+              '<span class="release-version">' + escapeHtml(versionLabel) + "</span>" +
+              (dateLabel ? '<span class="release-date">' + escapeHtml(dateLabel) + "</span>" : "") +
+              "</div></div>" +
+              renderReleaseBody(rel.body) +
+              "</article>"
+            );
+          })
+          .join("");
+      }
+
+      updatesHydrated = true;
+    } catch (_err) {
+      updatesContent.innerHTML =
+        '<div class="doc-error-box"><strong>Não foi possível carregar as releases do GitHub agora.</strong><p>Acesse diretamente em <a class="doc-source-link" href="https://github.com/StudioWilbill/LostGuilds/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>.</p></div>';
+    } finally {
+      if (updatesSkeleton) updatesSkeleton.hidden = true;
+      updatesContent.hidden = false;
+      updatesLoading = false;
+    }
+  };
 
   const activateTab = (tabName, options = {}) => {
     const targetName = tabPanels[tabName] ? tabName : "apresentacao";
@@ -494,18 +607,8 @@
 
     if (targetName === "documentacao") {
       loadSggDocumentation();
-    } else if (targetName === "atualizacoes" && !updatesHydrated) {
-      if (updatesSkeleton && updatesContent) {
-        updatesSkeleton.hidden = false;
-        updatesContent.hidden = true;
-        window.setTimeout(() => {
-          updatesSkeleton.hidden = true;
-          updatesContent.hidden = false;
-          updatesHydrated = true;
-        }, 220);
-      } else {
-        updatesHydrated = true;
-      }
+    } else if (targetName === "atualizacoes") {
+      loadGithubReleases();
     }
 
     if (updateHash) {
