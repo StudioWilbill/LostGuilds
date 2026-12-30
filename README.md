@@ -8,17 +8,17 @@ O plugin exibe a tag colorida da guilda no chat, acima da cabeça do jogador e n
 ## O que tem no plugin
 
 - Criação e gerenciamento de guildas com nome, tag (2 a 5 caracteres), 12 opções de cor e hierarquia de 3 cargos (Líder, Oficial e Membro), com suporte a múltiplos Líderes ou 0 Líderes.
-- **Sistema Genérico de Guildas (SGG - Fase 1 & 2):**
-  - Classificação passiva automática da estrutura de poder (`Em Formação [FOR]`, `Autocracia [AUT]`, `Militarismo [MIL]`, `Oligarquia [OLI]`, `República [REP]`, `Comuna [COM]` e `Anarquia [ANA]`).
-  - **Votação da Maioria (`/g votacoes` / `/g votar`):** quando um cargo de decisão possui 2+ membros, ações administrativas abrem votação por maioria estrita com persistência em SQLite.
+- **Sistema Genérico de Guildas (SGG):**
+  - Classificação automática da estrutura de poder (`Em Formação [FOR]`, `Autocracia [AUT]`, `Militarismo [MIL]`, `Oligarquia [OLI]`, `República [REP]`, `Comuna [COM]` e `Anarquia [ANA]`).
+  - **Votação da Maioria (`/g votacoes` / `/g votar`):** quando um cargo de decisão possui 2+ membros, ações administrativas abrem votação por maioria estrita com persistência em SQLite. Em guildas sem Líderes, a decisão passa para os Oficiais (`Militarismo`) ou para votação entre todos os Membros (`Anarquia`).
   - **Status Automático "Em Guerra" (`/g paz`):** matar um Líder ou Oficial de outra guilda coloca ambas em guerra automática até que ambos os lados assinem a paz.
 - **Guilda Aberta (`/g aberta` / `/g entrar <tag>`):** permite entrada livre sem convite; guildas em `Anarquia` ficam abertas automaticamente.
 - **1 Cargo de Hierarquia + 1 Cargo de Função:** cada membro pode ter uma função opcional (`Construtor`, `Sentinela`, `Fazendeiro`, `Caçador`, `Minerador`, `Alquimista`, `Ferreiro`) com benefícios ativos apenas dentro da Safe Area da própria base e troca mediante aprovação do Líder.
 - Bandeira da guilda: o líder segura qualquer bandeira feita no tear e salva ela como bandeira oficial da guilda.
 - Baú da guilda (`/g chest`): inventário compartilhado de 27 slots salvo em SQLite, com travas contra duplicação.
 - Base da guilda (`/g sethome` / `/g home`): o líder salva as coordenadas da base para os membros consultarem (apenas exibição de coordenadas, sem teleporte).
-- Área protegida da base (Safe Area): protege um raio configurável ao redor da base (padrão de 100 blocos horizontais) contra quebra/colocação de blocos, fogo, baldes, explosões e acesso a baús/containers por não-membros, além de impedir bases sobrepostas.
-- Baú de recuperação ao morrer: se a guilda tiver uma base definida, os itens do jogador (inventário, hotbar, armadura e offhand) são guardados automaticamente em um baú duplo (54 slots) em um local livre próximo à base, com título na cor da guilda, acesso exclusivo do dono, proteção contra funis e bloqueio de farm de baús ao quebrar.
+- Área protegida da base (Safe Area): protege um raio configurável ao redor da base (padrão de 100 blocos horizontais) contra quebra/colocação de blocos, fogo, baldes, explosões, pistões, fluidos, dispensers, pisoteio de plantações, entidades decorativas/animais/aldeões e acesso a baús/containers por não-membros, além de impedir bases sobrepostas.
+- Baú de recuperação ao morrer: se a guilda tiver uma base definida, os itens do jogador são guardados em um baú duplo (54 slots) na base, com título na cor da guilda, acesso exclusivo do dono e proteção contra explosões e funis. Se o jogador já tiver um baú de espólio na base, os novos itens são inseridos nele em vez de criar outro baú.
 - Avisos globais na Boss Bar (`/aviso` / `/pararaviso`): administradores exibem comunicados globais para jogadores Java e Bedrock com códigos de cor `&`, com exibição automática para quem entrar durante o aviso.
 - Diplomacia: pedidos de aliança entre guildas e marcação de guildas rivais.
 - Chat privado da guilda (`/gc`) com opção de deixar ativado ou desativado.

@@ -27,11 +27,12 @@ Este documento é a referência fixa para sessões futuras de desenvolvimento no
   - `GuildManager` — Regras de negócio, persistência coordenada e caches em memória.
   - `GuildSettings` — Configurações tipadas lidas do `config.yml`.
   - `OperationResult` — Retorno padronizado de operações de serviço.
-- `src/main/java/com/lostguilds/model/` — Modelos e enums: `Guild`, `GuildMember`, `GuildRole`, `GuildFunction`, `GuildFunctionRequest`, `GuildHome`, `GuildInvite`, `GuildColor`, `GuildRelationType`, `AllyRequest`.
+- `src/main/java/com/lostguilds/model/` — Modelos e enums: `Guild`, `GuildMember`, `GuildRole`, `GuildType`, `GuildFunction`, `GuildFunctionRequest`, `GuildHome`, `GuildInvite`, `GuildColor`, `GuildRelationType` (inclui `WAR`), `AllyRequest`, `GuildVote`, `GuildVoteAction`.
 - `src/main/java/com/lostguilds/storage/`
-  - `GuildStorage` — Conexão SQLite, criação de tabelas, migrações (`ALTER TABLE`) e queries CRUD.
+  - `GuildStorage` — Conexão SQLite, criação de tabelas, migrações (`ALTER TABLE`), queries CRUD e fila assíncrona single-thread (`submitWrite`/`flushWrites`).
 - `src/main/java/com/lostguilds/protection/`
   - `BaseProtectionListener` — Proteção da Safe Area ao redor da home da guilda.
+  - `WarDeathListener` — Gatilho automático de guerra (`WAR`) em `PlayerDeathEvent`.
 - `src/main/java/com/lostguilds/chest/`
   - `GuildChestManager` — Baú compartilhado da guilda (`/guild chest`, 27 slots).
   - `DeathChestListener` — Baú duplo de espólio na base ao morrer.
@@ -77,11 +78,12 @@ O projeto utiliza Maven com wrapper (`mvnw` / `mvnw.cmd`) e `defaultGoal` config
 ## 4. Arquitetura e Regras de Performance
 
 - **Cache em memória obrigatório em eventos quentes:**
-  - `GuildManager` mantém caches concorrentes (`ConcurrentHashMap` / `ConcurrentHashMap.newKeySet()`): `guildsById`, `playerToGuild`, `homesByWorld`, `relations`, `pendingInvites`, `pendingAllyRequests`, `pendingFunctionRequests`, `lastFunctionChangeAt` e `guildChatToggled`.
-  - Listeners frequentes (`BaseProtectionListener`, `GuildFunctionListener`, `ChatListener`, etc.) devem consultar exclusivamente esses caches em memória (`getGuildProtecting`, `getGuildOf`, `getMemberFunction`). **Nunca** executar consultas SQLite dentro de listeners de eventos quentes.
-- **Persistência SQLite e migrações seguras:**
+  - `GuildManager` mantém caches concorrentes (`ConcurrentHashMap` / `ConcurrentHashMap.newKeySet()`): `guildsById`, `playerToGuild`, `homesByWorld`, `relations`, `peaceRequests`, `pendingInvites`, `pendingAllyRequests`, `pendingFunctionRequests`, `activeVotes`, `voteIdToGuild`, `lastFunctionChangeAt` e `guildChatToggled`.
+  - Listeners frequentes (`BaseProtectionListener`, `GuildFunctionListener`, `ChatListener`, `WarDeathListener`) devem consultar exclusivamente esses caches em memória (`getGuildProtecting`, `getGuildOf`, `getMemberFunction`, `handlePvpKill`). **Nunca** executar consultas SQLite dentro de listeners de eventos quentes.
+- **Persistência SQLite, escritas assíncronas e migrações seguras:**
   - `GuildStorage.init()` ativa `PRAGMA foreign_keys = ON;` e `PRAGMA journal_mode = WAL;`.
-  - Novas colunas em tabelas existentes devem ser adicionadas de forma idempotente verificando `PRAGMA table_info(...)` antes de executar `ALTER TABLE` (padrão já usado em `migrateSchema` e `migrateMembersSchema`).
+  - Escritas não bloqueantes (`GuildChestManager`, `updateKnownPlayerName`, limpeza/expiração de votos) usam `GuildStorage.submitWrite(...)` na fila single-thread `LostGuilds-SQLite-Writer`, com `flushWrites()` em `loadAll()` e aguardo de término em `close()`.
+  - Novas colunas em tabelas existentes são adicionadas de forma idempotente via `PRAGMA table_info(...)` + `ALTER TABLE` (`guilds.is_open`, `guild_relations.peace_requested`, `guild_members.function_role`), além das tabelas `guild_votes`, `guild_vote_eligible` e `guild_vote_ballots`.
 - **`PersistentDataContainer` (PDC) em blocos/baús:**
   - Metadados persistentes de blocos devem usar `PersistentDataContainer` com `NamespacedKey`.
   - Exemplo existente em `DeathChestListener`: `NamespacedKey(plugin, "death_chest")` (`BYTE`) e `NamespacedKey(plugin, "death_chest_owner")` (`STRING` com o UUID do dono).
@@ -90,19 +92,23 @@ O projeto utiliza Maven com wrapper (`mvnw` / `mvnw.cmd`) e `defaultGoal` config
 
 ## 5. Regras de Negócio Críticas (Não Quebrar)
 
-- **Hierarquia + Função:**
-  - Existem apenas **3 cargos de hierarquia** em `GuildRole`: `LEADER` (`Líder`, peso 3), `OFFICER` (`Oficial`, peso 2) e `MEMBER` (`Membro`, peso 1), mais **1 função opcional** em `GuildFunction` (`NONE`, `BUILDER`, `SENTINEL`, `FARMER`, `HUNTER`, `MINER`, `ALCHEMIST`, `BLACKSMITH`).
-  - `OFFICER` (`Oficial`) nunca altera, promove, rebaixa ou expulsa `LEADER` nem outro `OFFICER` (`canKick` exige `this.weight > targetRole.weight`), e não gerencia cargos nem funções (`canManageRoles()` é exclusivo do `LEADER`).
-  - A troca de função solicitada por membros/oficiais exige aprovação do `LEADER` (ou atribuição direta pelo `LEADER`), persistida em `guild_function_requests` e `guild_members.function_role`, respeitando `guild-functions.cooldown-after-approval-seconds`.
+- **Hierarquia + Função + Autoridade:**
+  - Existem apenas **3 cargos de hierarquia** em `GuildRole`: `LEADER` (`Líder`, peso 3), `OFFICER` (`Oficial`, peso 2) e `MEMBER` (`Membro`, peso 1), sem limite máximo ou mínimo de vagas (guildas podem ter múltiplos Líderes ou 0 Líderes), mais **1 função opcional** em `GuildFunction`.
+  - `OFFICER` (`Oficial`) nunca altera, promove, rebaixa ou expulsa `LEADER` nem outro `OFFICER` quando há Líderes, mas pode se auto-rebaixar para `MEMBER`.
+  - Quando `L == 0` (`getEffectiveDecisionRole`), a autoridade administrativa recai sobre `OFFICER` (`Militarismo`) ou `MEMBER` (`Anarquia`), passando por votação da maioria quando houver 2+ integrantes no cargo decisório.
+  - A troca de função solicitada por membros/oficiais exige aprovação da autoridade da guilda (ou votação se houver 2+ no cargo), persistida em `guild_function_requests` e `guild_members.function_role`, respeitando `guild-functions.cooldown-after-approval-seconds`.
+- **SGG (Classificação, Votação e Guerra):**
+  - `GuildType` recalcula o tipo em memória (`EM_FORMACAO`, `COMUNA`, `ANARQUIA`, `MILITARISMO`, `AUTOCRACIA`, `OLIGARQUIA`, `REPUBLICA`). Guildas em `ANARQUIA` ficam abertas (`is_open = true`) automaticamente até deixarem o estado.
+  - Ações de decisão abrem `GuildVote` quando `quantidade_no_cargo > 1` (maioria estrita `SIM > total/2`, rejeição antecipada `NÃO >= ceil(total/2.0)`, expiração em `sgg.voting.expiration-minutes`). Notificações pós-ação disparam via callbacks do `GuildManager`.
+  - `WarDeathListener` coloca ambas as guildas em `WAR` quando `Líder/Oficial` mata `Líder/Oficial` de outra guilda; a guerra só termina quando ambos os lados confirmam `/g paz`.
 - **Safe Area (`BaseProtectionListener`):**
   - Raio configurável em `base-protection.radius` (padrão `100` blocos) ao redor de `GuildHome`, com bloqueio de sobreposição (`base-protection.prevent-overlapping-homes: true`).
-  - Protege contra quebra/colocação de blocos e uso de baldes por não-membros, explosões (`prevent-explosions`), fogo (`prevent-fire`) e acesso a containers/blocos interativos (`block-container-access`, considerando `block-ally-interaction`).
+  - Protege contra quebra/colocação de blocos, baldes, pistões cruzando a borda, fluxo de líquidos, dispensers, `EntityChangeBlockEvent`, pisoteio em `FARMLAND`, entidades (`Hanging`, `ArmorStand`, animais e aldeões), explosões (`prevent-explosions`), fogo (`prevent-fire`) e acesso a containers/blocos interativos (`block-container-access`, considerando `block-ally-interaction`).
   - Bypass exclusivamente via permissões `lostguilds.admin` ou `lostguilds.bypass`.
 - **Death Chest (`DeathChestListener`):**
-  - Baú duplo posicionado na área da base (`guild.getHome()`) orientado corretamente com `Chest.Type.RIGHT` e `Chest.Type.LEFT` do ponto de vista do `facing` (`BlockFace.SOUTH` no eixo X; `BlockFace.WEST` no eixo Z).
-  - Exclusivo do dono via UUID gravado no PDC (`death_chest_owner`), com bypass admin opcional controlado por `death-chest.allow-admin-bypass` (padrão `false`).
-  - Ao ser quebrado pelo dono, `event.setDropItems(false)` evita dropar o bloco `CHEST` e dropa apenas os itens contidos no baú.
-  - Bloqueado contra extração por funis em `InventoryMoveItemEvent`.
+  - Pré-carrega chunks descarregados de forma assíncrona (`world.getChunkAtAsync`) antes de posicionar ou reutilizar o baú.
+  - Se o jogador já tiver um baú de espólio na base (`death_chest_owner`), os novos itens são inseridos no baú existente sem criar outro baú duplo.
+  - Baú duplo orientado com `Chest.Type.RIGHT` e `Chest.Type.LEFT`, protegido contra explosões (`EntityExplodeEvent`/`BlockExplodeEvent`), contra extração por funis (`InventoryMoveItemEvent`) e contra farm de bloco (`event.setDropItems(false)`).
 - **Boss Bar (`BossBarAnnouncementManager`):**
   - Comandos `/aviso` e `/pararaviso` (permissão `lostguilds.admin`) controlam uma `BossBar` global.
   - Sincronizada automaticamente no `PlayerJoinEvent` (e ocultada no `PlayerQuitEvent`) e encerrada com limpeza no `onDisable()` (`bossBarManager.shutdown()`).
