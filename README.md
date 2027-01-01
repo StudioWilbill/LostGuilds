@@ -16,6 +16,7 @@ O plugin exibe a tag colorida da guilda no chat, acima da cabeça do jogador e n
 - **1 Cargo de Hierarquia + 1 Cargo de Função:** cada membro pode ter uma função opcional (`Construtor`, `Sentinela`, `Fazendeiro`, `Caçador`, `Minerador`, `Alquimista`, `Ferreiro`) com benefícios ativos apenas dentro da Safe Area da própria base e troca mediante aprovação do Líder.
 - Bandeira da guilda: o líder segura qualquer bandeira feita no tear e salva ela como bandeira oficial da guilda.
 - Baú da guilda (`/g chest`): inventário compartilhado de 27 slots salvo em SQLite, com travas contra duplicação.
+- Mapa Web embutido (`/g mapa`): servidor HTTP próprio na porta `8123` (configurável em `web-map`) com visão 2D e 2.5D inclinada, atualização de construções em tempo real, Safe Areas coloridas, linhas de guerra/aliança e cabeça dos jogadores online no hover.
 - Base da guilda (`/g sethome` / `/g home`): o líder salva as coordenadas da base para os membros consultarem (apenas exibição de coordenadas, sem teleporte).
 - Área protegida da base (Safe Area): protege um raio configurável ao redor da base (padrão de 100 blocos horizontais) contra quebra/colocação de blocos, fogo, baldes, explosões, pistões, fluidos, dispensers, pisoteio de plantações, entidades decorativas/animais/aldeões e acesso a baús/containers por não-membros, além de impedir bases sobrepostas.
 - Baú de recuperação ao morrer: se a guilda tiver uma base definida, os itens do jogador são guardados em um baú duplo (54 slots) na base, com título na cor da guilda, acesso exclusivo do dono e proteção contra explosões e funis. Se o jogador já tiver um baú de espólio na base, os novos itens são inseridos nele em vez de criar outro baú.
@@ -55,6 +56,7 @@ Se você preferir formatar o chat ou o TAB com outro plugin (EssentialsChat, LPC
 | `/g promover` / `/g rebaixar` / `/g expulsar <membro>` | Gerencia cargos e membros |
 | `/g transferir <membro>` | Passa a liderança para outro membro |
 | `/g funcao [pedir\|definir\|aprovar\|recusar]` | Abre o menu de funções, solicita troca ou gerencia funções (Líder) |
+| `/g mapa` | Gera o link do Mapa Web já centralizado na base da guilda ou posição atual |
 | `/g info [tag]` / `/g listar` | Mostra informações de uma guilda ou lista todas |
 | `/g sair` / `/g desfazer` | Sai ou apaga a guilda |
 | `/gc [mensagem]` | Envia mensagem no chat da guilda ou alterna o modo chat da guilda |

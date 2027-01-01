@@ -307,6 +307,36 @@
                 </div>
               </div>
             </article>
+
+            <article class="zine-card zine-card--wide">
+              <div class="zine-art-wrap zine-art-wrap--peach sk-surface is-loading">
+                <img
+                  class="zine-art"
+                  src="img/card-webmap.jpg"
+                  width="480"
+                  height="480"
+                  loading="lazy"
+                  alt="Junio apontando para territórios coloridos em um mapa de pergaminho enquanto Luis observa com uma lupa"
+                >
+              </div>
+              <div class="zine-body">
+                <p class="zine-kicker">Novo na v1.3.0 • Mapa Web embutido</p>
+                <h3 class="zine-title">Mapa ao vivo em 2D e 2.5D sem instalar outro plugin</h3>
+                <p class="zine-desc">
+                  O Lost Guilds sobe um servidor web próprio na porta <code>8123</code> (ajustável no <code>config.yml</code>) e entrega um link direto pelo <code>/g mapa</code>. O mapa desenha o terreno e as construções novas em tempo real, mostra as Safe Areas na cor de cada guilda, liga guerras ou alianças entre bases e exibe a cabeça dos jogadores online ao passar o mouse.
+                </p>
+                <ul class="roles-mini-grid">
+                  <li><strong>2D plano com pirâmide de zoom:</strong> carregamento leve de regiões até em zoom distante</li>
+                  <li><strong>Modo 2.5D inclinado:</strong> alterna no próprio navegador para ver as bases em relevo</li>
+                  <li><strong>Construções ao vivo:</strong> blocos colocados, quebrados ou explodidos atualizam os tiles sozinhos</li>
+                  <li><strong>Link direto por coordenadas:</strong> abre já centralizado na sua base pelo comando <code>/g mapa</code></li>
+                </ul>
+                <div class="zine-spec">
+                  <span>Porta padrão 8123 • Roda direto pelo plugin</span>
+                  <span>Configurável em web-map no config.yml</span>
+                </div>
+              </div>
+            </article>
           </div>
         </div>
       </section>
@@ -381,6 +411,14 @@
                   <span class="copy-pill" data-copy-badge>Copiar</span>
                 </span>
                 <span class="command-desc">Entra direto em uma guilda marcada como aberta pelo comando <code>/g aberta</code> ou em Anarquia.</span>
+              </button>
+
+              <button class="command-item" type="button" data-copy-cmd="/g mapa">
+                <span class="command-top">
+                  <code class="command-code">/g mapa</code>
+                  <span class="copy-pill" data-copy-badge>Copiar</span>
+                </span>
+                <span class="command-desc">Gera o link do Mapa Web já centralizado na base da sua guilda (ou na sua posição atual).</span>
               </button>
             </div>
           </div>
