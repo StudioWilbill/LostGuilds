@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Lost Guilds | Mapa Web</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Noto+Sans:wght@400;600;700;800&family=Silkscreen:wght@400;700&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+  <div class="map-app">
+    <canvas id="map-canvas" aria-label="Mapa interativo das guildas do Lost Guilds"></canvas>
+
+    <!-- Top-left zoom & 2D/2.5D mode switcher -->
+    <div class="hud-top-left">
+      <div class="brand-pill">
+        <span class="live-dot" id="live-dot" title="Conectado ao servidor"></span>
+        <span class="brand-title" id="brand-title">LOST GUILDS</span>
+        <span class="brand-sub" id="server-summary">Carregando...</span>
+      </div>
+
+      <div class="hud-controls-row">
+        <div class="zoom-stack" role="group" aria-label="Controles de zoom">
+          <button type="button" id="btn-zoom-in" title="Aproximar (+)">+</button>
+          <button type="button" id="btn-zoom-out" title="Afastar (-)">-</button>
+          <button type="button" id="btn-center-spawn" title="Ir para o spawn (0, 0)">0,0</button>
+        </div>
+
+        <div class="mode-stack" role="group" aria-label="Modo de visão do mapa">
+          <button type="button" id="btn-mode-2d" class="mode-btn is-active" title="Visão 2D">2D</button>
+          <button type="button" id="btn-mode-25d" class="mode-btn" title="Visão 2.5D">2.5D</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom-left coordinates HUD -->
+    <div class="hud-bottom-left" id="coords-hud">
+      <span id="coords-readout">X: 0, Z: 0</span>
+      <span class="hud-sep">|</span>
+      <span id="zoom-readout">Zoom: 100%</span>
+      <span class="hud-sep">|</span>
+      <button type="button" id="btn-copy-link" class="hud-link-btn">Copiar link</button>
+    </div>
+
+    <!-- Mobile / Collapse sidebar toggle -->
+    <button type="button" id="sidebar-toggle" class="sidebar-toggle" aria-expanded="true" aria-controls="map-sidebar"
+      title="Abrir ou fechar painel">
+      Painel
+    </button>
+
+    <!-- Right Dynmap-inspired sidebar -->
+    <aside id="map-sidebar" class="map-sidebar">
+      <div class="sidebar-section">
+        <label class="sidebar-label" for="world-select">Mundo</label>
+        <select id="world-select" class="sidebar-select"></select>
+      </div>
+
+      <div class="sidebar-section">
+        <label class="sidebar-label" for="search-input">Buscar guilda ou jogador</label>
+        <input id="search-input" class="sidebar-input" type="search" placeholder="Tag, nome ou nick..."
+          autocomplete="off">
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-label">Camadas</div>
+        <div class="layers-grid">
+          <label class="layer-check"><input type="checkbox" id="layer-territories" checked> Territórios</label>
+          <label class="layer-check"><input type="checkbox" id="layer-terrain" checked> Terreno</label>
+          <label class="layer-check"><input type="checkbox" id="layer-players" checked> Jogadores</label>
+          <label class="layer-check"><input type="checkbox" id="layer-relations" checked> Guerras</label>
+          <label class="layer-check"><input type="checkbox" id="layer-allies"> Alianças</label>
+          <label class="layer-check"><input type="checkbox" id="layer-grid"> Chunks</label>
+        </div>
+      </div>
+
+      <!-- Selected guild inspector -->
+      <div id="guild-inspector" class="guild-inspector" hidden>
+        <div class="inspector-head">
+          <div>
+            <span class="inspector-tag" id="insp-tag">[TAG]</span>
+            <h2 class="inspector-name" id="insp-name">Nome da Guilda</h2>
+          </div>
+          <button type="button" id="insp-close" class="inspector-close" aria-label="Fechar detalhes">x</button>
+        </div>
+        <div class="inspector-badges" id="insp-badges"></div>
+        <dl class="inspector-dl" id="insp-details"></dl>
+        <div class="inspector-actions">
+          <button type="button" id="insp-focus" class="btn-small btn-small--primary">Centralizar base</button>
+          <button type="button" id="insp-copy" class="btn-small">Copiar link</button>
+        </div>
+      </div>
+
+      <!-- Guilds list -->
+      <div class="sidebar-section sidebar-list-wrap">
+        <div class="sidebar-list-head">
+          <span class="sidebar-label">Guildas (<span id="guild-count">0</span>)</span>
+          <span class="sidebar-label" id="player-count-label">0 online</span>
+        </div>
+        <ul id="guild-list" class="guild-list"></ul>
+      </div>
+    </aside>
+
+    <!-- Hover tooltip (supports player head + guild info) -->
+    <div id="map-tooltip" class="map-tooltip" hidden></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+
+</html>

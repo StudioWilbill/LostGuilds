@@ -16,6 +16,9 @@ import com.lostguilds.visual.BossBarAnnouncementManager;
 import com.lostguilds.visual.ChatListener;
 import com.lostguilds.visual.LostGuildsExpansion;
 import com.lostguilds.visual.VisualManager;
+import com.lostguilds.webmap.WebMapListener;
+import com.lostguilds.webmap.WebMapServer;
+import com.lostguilds.webmap.WebMapSettings;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -32,6 +35,7 @@ public final class LostGuildsPlugin extends JavaPlugin {
     private PlatformUI platformUI;
     private BossBarAnnouncementManager bossBarManager;
     private GuildFunctionService functionService;
+    private WebMapServer webMapServer;
 
     @Override
     public void onEnable() {
@@ -160,6 +164,7 @@ public final class LostGuildsPlugin extends JavaPlugin {
 
         bossBarManager = new BossBarAnnouncementManager(this, visualManager);
         functionService = new GuildFunctionService(this, guildManager, visualManager);
+        webMapServer = new WebMapServer(this, guildManager, platformUI, readWebMapSettings());
 
         getServer().getPluginManager().registerEvents(new ChatListener(guildManager, visualManager), this);
         getServer().getPluginManager().registerEvents(platformUI.getJavaGui(), this);
@@ -169,6 +174,7 @@ public final class LostGuildsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(bossBarManager, this);
         getServer().getPluginManager().registerEvents(new GuildFunctionListener(this, guildManager, functionService), this);
         getServer().getPluginManager().registerEvents(new WarDeathListener(guildManager), this);
+        getServer().getPluginManager().registerEvents(new WebMapListener(webMapServer), this);
 
         GuildCommand guildCommand = new GuildCommand(this, guildManager, visualManager, platformUI);
         PluginCommand cmd = getCommand("guild");
@@ -207,12 +213,16 @@ public final class LostGuildsPlugin extends JavaPlugin {
 
         visualManager.refreshAllOnline();
         functionService.start();
+        webMapServer.start();
         getServer().getScheduler().runTaskTimer(this, guildManager::expireVotes, 600L, 600L);
         getLogger().info("LostGuilds ativado com sucesso (" + guildManager.getAllGuilds().size() + " guildas carregadas).");
     }
 
     @Override
     public void onDisable() {
+        if (webMapServer != null) {
+            webMapServer.shutdown();
+        }
         if (functionService != null) {
             functionService.shutdown();
         }
@@ -245,6 +255,38 @@ public final class LostGuildsPlugin extends JavaPlugin {
         if (functionService != null) {
             functionService.reload();
         }
+        if (webMapServer != null) {
+            webMapServer.reload(readWebMapSettings());
+        }
+    }
+
+    public WebMapServer getWebMapServer() {
+        return webMapServer;
+    }
+
+    private WebMapSettings readWebMapSettings() {
+        return new WebMapSettings(
+                getConfig().getBoolean("web-map.enabled", true),
+                getConfig().getString("web-map.bind-address", "0.0.0.0"),
+                getConfig().getInt("web-map.port", 8123),
+                getConfig().getString("web-map.public-url", ""),
+                getConfig().getInt("web-map.update-interval-seconds", 5),
+                getConfig().getBoolean("web-map.render-terrain", true),
+                getConfig().getBoolean("web-map.show-players", true),
+                getConfig().getBoolean("web-map.show-coordinates", true),
+                getConfig().getString("web-map.title", "Lost Guilds"),
+                getConfig().getString("web-map.default-mode", "2d"),
+                getConfig().getString("web-map.default-world", "world"),
+                getConfig().getInt("web-map.default-zoom", 6),
+                getConfig().getBoolean("web-map.show-player-heads", true),
+                getConfig().getBoolean("web-map.show-player-coords-on-hover", true),
+                getConfig().getDouble("web-map.territory-fill-opacity", 0.22),
+                getConfig().getInt("web-map.territory-border-width", 2),
+                getConfig().getBoolean("web-map.show-wars-by-default", true),
+                getConfig().getBoolean("web-map.show-allies-by-default", false),
+                getConfig().getInt("web-map.chunks-per-tick", 4),
+                getConfig().getInt("web-map.zoom-pyramid-levels", 3)
+        );
     }
 
     private GuildSettings readSettings() {

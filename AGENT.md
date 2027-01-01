@@ -6,7 +6,7 @@ Este documento é a referência fixa para sessões futuras de desenvolvimento no
 
 ## 1. Visão Geral e Stack
 
-- **Plugin:** `LostGuilds` (`com.lostguilds:LostGuilds`, versão atual `1.2.0` no `pom.xml`), classe principal `com.lostguilds.LostGuildsPlugin`.
+- **Plugin:** `LostGuilds` (`com.lostguilds:LostGuilds`, versão atual `1.3.0` no `pom.xml`), classe principal `com.lostguilds.LostGuildsPlugin`.
 - **Objetivo:** Sistema de guildas crossplay (Java e Bedrock) com identidade visual (chat, nametag, tablist, estandarte), baú compartilhado da guilda, diplomacia (aliada/rival/neutra), proteção de base (Safe Area), funções na base, baú duplo de recuperação na morte e avisos globais em Boss Bar.
 - **Plataforma alvo:** Paper `1.21+` (`io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT`, `api-version: '1.21'` no `plugin.yml`).
 - **Java:** Java `21` (`<maven.compiler.release>21</maven.compiler.release>`).
@@ -66,7 +66,7 @@ O projeto utiliza Maven com wrapper (`mvnw` / `mvnw.cmd`) e `defaultGoal` config
   ```powershell
   .\mvnw.cmd test
   ```
-- **Gerar o `.jar` final (em `target/LostGuilds-1.2.0.jar`):**
+- **Gerar o `.jar` final (em `target/LostGuilds-1.3.0.jar`):**
   ```powershell
   .\mvnw.cmd clean package
   ```
