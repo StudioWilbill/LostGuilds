@@ -19,6 +19,8 @@ O plugin exibe a tag colorida da guilda no chat, acima da cabeça do jogador e n
 - Mapa Web embutido (`/g mapa`): servidor HTTP próprio na porta `8123` (configurável em `web-map`) com visão 2D e 2.5D inclinada, atualização de construções em tempo real, Safe Areas coloridas, linhas de guerra/aliança e cabeça dos jogadores online no hover.
 - Base da guilda (`/g sethome` / `/g home`): o líder salva as coordenadas da base para os membros consultarem (apenas exibição de coordenadas, sem teleporte).
 - Área protegida da base (Safe Area): protege um raio configurável ao redor da base (padrão de 100 blocos horizontais) contra quebra/colocação de blocos, fogo, baldes, explosões, pistões, fluidos, dispensers, pisoteio de plantações, entidades decorativas/animais/aldeões e acesso a baús/containers por não-membros, além de impedir bases sobrepostas.
+- Área protegida do spawn do mundo (`spawn-protection`): aplica as mesmas regras da Safe Area ao redor do `/setworldspawn` (atualiza automaticamente se o spawn do mundo mudar, apenas em mundos Overworld; bypass via `lostguilds.admin`/`lostguilds.bypass`).
+- Controle do The End (`dimensions.end`): desativado por padrão (`false`), impedindo colocar Olhos do Ender em molduras do portal e atravessar portais para o The End; basta mudar para `true` no `config.yml` e usar `/g reload` para reativar.
 - Baú de recuperação ao morrer: se a guilda tiver uma base definida, os itens do jogador são guardados em um baú duplo (54 slots) na base, com título na cor da guilda, acesso exclusivo do dono e proteção contra explosões e funis. Se o jogador já tiver um baú de espólio na base, os novos itens são inseridos nele em vez de criar outro baú.
 - Avisos globais na Boss Bar (`/aviso` / `/pararaviso`): administradores exibem comunicados globais para jogadores Java e Bedrock com códigos de cor `&`, com exibição automática para quem entrar durante o aviso.
 - Diplomacia: pedidos de aliança entre guildas e marcação de guildas rivais.
@@ -88,4 +90,4 @@ Se você preferir formatar o chat ou o TAB com outro plugin (EssentialsChat, LPC
 - `lostguilds.use` — Permite usar o sistema de guildas (`default: true`)
 - `lostguilds.create` — Permite criar uma guilda (`default: true`)
 - `lostguilds.admin` — Permite recarregar configurações e administrar guildas (`default: op`)
-- `lostguilds.bypass` — Ignora a proteção de área das bases de guildas (`default: op`)
+- `lostguilds.bypass` — Ignora a proteção de área das bases de guildas e do spawn do mundo (`default: op`)

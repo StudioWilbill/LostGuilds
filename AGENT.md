@@ -31,7 +31,8 @@ Este documento é a referência fixa para sessões futuras de desenvolvimento no
 - `src/main/java/com/lostguilds/storage/`
   - `GuildStorage` — Conexão SQLite, criação de tabelas, migrações (`ALTER TABLE`), queries CRUD e fila assíncrona single-thread (`submitWrite`/`flushWrites`).
 - `src/main/java/com/lostguilds/protection/`
-  - `BaseProtectionListener` — Proteção da Safe Area ao redor da home da guilda.
+  - `BaseProtectionListener` — Proteção da Safe Area ao redor da home da guilda e do spawn do mundo (`world.getSpawnLocation()`).
+  - `EndDimensionListener` — Bloqueia ativação e entrada em portais para o The End quando `dimensions.end: false`.
   - `WarDeathListener` — Gatilho automático de guerra (`WAR`) em `PlayerDeathEvent`.
 - `src/main/java/com/lostguilds/chest/`
   - `GuildChestManager` — Baú compartilhado da guilda (`/guild chest`, 27 slots).
@@ -102,9 +103,14 @@ O projeto utiliza Maven com wrapper (`mvnw` / `mvnw.cmd`) e `defaultGoal` config
   - Ações de decisão abrem `GuildVote` quando `quantidade_no_cargo > 1` (maioria estrita `SIM > total/2`, rejeição antecipada `NÃO >= ceil(total/2.0)`, expiração em `sgg.voting.expiration-minutes`). Notificações pós-ação disparam via callbacks do `GuildManager`.
   - `WarDeathListener` coloca ambas as guildas em `WAR` quando `Líder/Oficial` mata `Líder/Oficial` de outra guilda; a guerra só termina quando ambos os lados confirmam `/g paz`.
 - **Safe Area (`BaseProtectionListener`):**
-  - Raio configurável em `base-protection.radius` (padrão `100` blocos) ao redor de `GuildHome`, com bloqueio de sobreposição (`base-protection.prevent-overlapping-homes: true`).
-  - Protege contra quebra/colocação de blocos, baldes, pistões cruzando a borda, fluxo de líquidos, dispensers, `EntityChangeBlockEvent`, pisoteio em `FARMLAND`, entidades (`Hanging`, `ArmorStand`, animais e aldeões), explosões (`prevent-explosions`), fogo (`prevent-fire`) e acesso a containers/blocos interativos (`block-container-access`, considerando `block-ally-interaction`).
-  - Bypass exclusivamente via permissões `lostguilds.admin` ou `lostguilds.bypass`.
+  - Unifica as zonas via `ProtectionZone` (`spawn:<mundo>` e `guild:<id>`), dando prioridade ao spawn do mundo.
+  - **Base da guilda:** raio configurável em `base-protection.radius` (padrão `100` blocos) ao redor de `GuildHome`, com bloqueio de sobreposição (`base-protection.prevent-overlapping-homes: true`).
+  - **Spawn do mundo:** controlado por `spawn-protection.enabled` (padrão `true`) e `spawn-protection.radius` (padrão `100`, com fallback para `base-protection.radius`). Consulta `world.getSpawnLocation()` dinamicamente (apenas em `World.Environment.NORMAL`), atualizando automaticamente ao rodar `/setworldspawn`.
+  - Protege contra quebra/colocação de blocos, baldes, pistões cruzando a borda, fluxo de líquidos, dispensers, `EntityChangeBlockEvent`, pisoteio em `FARMLAND`, entidades (`Hanging`, `ArmorStand`, animais e aldeões), explosões (`prevent-explosions`), fogo (`prevent-fire`) e acesso a containers/blocos interativos (`block-container-access`, considerando `block-ally-interaction` apenas em bases de guilda).
+  - Bypass exclusivamente via permissões `lostguilds.admin` ou `lostguilds.bypass` (no spawn, não há liberação para membros/aliados).
+- **Controle do The End (`EndDimensionListener`):**
+  - Controlado por `dimensions.end` no `config.yml` (padrão `false`), lido dinamicamente (reativável com `/g reload`).
+  - Enquanto `false`, cancela `PlayerInteractEvent` (`END_PORTAL_FRAME` + `ENDER_EYE`), `PlayerPortalEvent` (`END_PORTAL`, `END_GATEWAY` ou destino `THE_END`) e `EntityPortalEvent` com destino `THE_END`.
 - **Death Chest (`DeathChestListener`):**
   - Pré-carrega chunks descarregados de forma assíncrona (`world.getChunkAtAsync`) antes de posicionar ou reutilizar o baú.
   - Se o jogador já tiver um baú de espólio na base (`death_chest_owner`), os novos itens são inseridos no baú existente sem criar outro baú duplo.
