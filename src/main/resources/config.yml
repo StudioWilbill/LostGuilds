@@ -105,3 +105,28 @@ sgg:
     enabled: true
     announce-global: true
     allow-war-on-allies: false
+
+web-map:
+  enabled: true
+  bind-address: "0.0.0.0"
+  port: 8123
+  # URL publica opcional (ex: "http://play.seuservidor.com:8123") usada no comando /g mapa
+  public-url: ""
+  title: "Lost Guilds"
+  # Modo inicial da camera: "2d" (plano) ou "2.5d"
+  default-mode: "2d"
+  default-world: "world"
+  default-zoom: 6
+  update-interval-seconds: 5
+  render-terrain: true
+  show-players: true
+  show-player-heads: true
+  show-player-coords-on-hover: true
+  show-coordinates: true
+  territory-fill-opacity: 0.22
+  territory-border-width: 2
+  show-wars-by-default: true
+  show-allies-by-default: false
+  # Controle de desempenho da renderizacao de chunks
+  chunks-per-tick: 4
+  zoom-pyramid-levels: 3

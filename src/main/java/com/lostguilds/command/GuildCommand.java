@@ -36,7 +36,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
             "bandeira", "chest", "bau", "sethome", "home", "delhome",
             "aliada", "rival", "neutra", "paz", "cancelarpaz", "diplomacia",
             "votacoes", "votos", "votar",
-            "info", "listar", "desfazer", "chat", "ajuda", "reload"
+            "mapa", "info", "listar", "desfazer", "chat", "ajuda", "reload"
     );
 
     private final LostGuildsPlugin plugin;
@@ -109,6 +109,7 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
             case "diplomacia", "diplomacy", "relacoes" -> platformUI.openDiplomacy(player);
             case "votacoes", "votações", "votos", "votes" -> platformUI.openVotes(player);
             case "votar", "vote" -> handleVote(player, args);
+            case "mapa", "map", "webmap", "dynmap" -> handleMap(player);
             case "info" -> handleInfo(player, args);
             case "listar", "list" -> platformUI.openGuildList(player);
             case "desfazer", "disband" -> handleDisband(player);
@@ -761,6 +762,37 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
                 }
             }
             default -> visualManager.send(player, "&eUso: &f/guild funcao [pedir|definir|aprovar|recusar]");
+        }
+    }
+
+    private void handleMap(Player player) {
+        var webMap = plugin.getWebMapServer();
+        if (webMap == null || !webMap.isRunning()) {
+            visualManager.send(player, "&cO mapa web está desativado no momento.");
+            return;
+        }
+        String world = player.getWorld().getName();
+        int x = player.getLocation().getBlockX();
+        int z = player.getLocation().getBlockZ();
+
+        Optional<Guild> guildOpt = guildManager.getGuildOf(player.getUniqueId());
+        if (guildOpt.isPresent() && guildOpt.get().getHome() != null) {
+            world = guildOpt.get().getHome().world();
+            x = guildOpt.get().getHome().x();
+            z = guildOpt.get().getHome().z();
+        }
+
+        String url = webMap.buildMapUrl(world, x, z, 6);
+        if (platformUI.isBedrockPlayer(player)) {
+            visualManager.send(player, "&aMapa Web das Guildas: &f" + url);
+        } else {
+            net.kyori.adventure.text.Component msg = visualManager.colorize(
+                    visualManager.getMessagePrefix() + "&aMapa Web das Guildas: &f&n" + url
+            ).clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(url))
+             .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                     visualManager.colorize("&eClique para abrir o mapa no navegador")
+             ));
+            player.sendMessage(msg);
         }
     }
 }
