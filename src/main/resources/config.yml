@@ -61,6 +61,16 @@ base-protection:
   prevent-fire: true
   notify-cooldown-seconds: 3
 
+# Protecao da Area do Spawn do Mundo (/setworldspawn)
+# Usa sempre as coordenadas atuais do world spawn (atualiza automaticamente ao usar /setworldspawn)
+spawn-protection:
+  enabled: true
+  radius: 100
+
+# Controle de dimensoes
+dimensions:
+  end: false
+
 # Bau Duplo de Recuperacao na Base ao Morrer
 death-chest:
   enabled: true

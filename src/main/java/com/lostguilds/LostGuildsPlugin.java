@@ -7,6 +7,7 @@ import com.lostguilds.command.GuildCommand;
 import com.lostguilds.function.GuildFunctionListener;
 import com.lostguilds.function.GuildFunctionService;
 import com.lostguilds.protection.BaseProtectionListener;
+import com.lostguilds.protection.EndDimensionListener;
 import com.lostguilds.protection.WarDeathListener;
 import com.lostguilds.service.GuildManager;
 import com.lostguilds.service.GuildSettings;
@@ -170,6 +171,7 @@ public final class LostGuildsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(platformUI.getJavaGui(), this);
         getServer().getPluginManager().registerEvents(chestManager, this);
         getServer().getPluginManager().registerEvents(new BaseProtectionListener(this, guildManager, visualManager), this);
+        getServer().getPluginManager().registerEvents(new EndDimensionListener(this, visualManager), this);
         getServer().getPluginManager().registerEvents(new DeathChestListener(this, guildManager, visualManager), this);
         getServer().getPluginManager().registerEvents(bossBarManager, this);
         getServer().getPluginManager().registerEvents(new GuildFunctionListener(this, guildManager, functionService), this);

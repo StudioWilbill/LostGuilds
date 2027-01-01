@@ -7,6 +7,7 @@ import com.lostguilds.service.GuildManager;
 import com.lostguilds.visual.VisualManager;
 import org.bukkit.Material;
 import org.bukkit.Tag;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
@@ -50,6 +51,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -100,15 +102,15 @@ public final class BaseProtectionListener implements Listener {
         if (!isEnabled() || !plugin.getConfig().getBoolean("base-protection.prevent-fire", true)) {
             return;
         }
-        Optional<Guild> ownerOpt = getProtectingGuild(event.getBlock());
-        if (ownerOpt.isEmpty()) {
+        Optional<ProtectionZone> zoneOpt = getProtectionZone(event.getBlock());
+        if (zoneOpt.isEmpty()) {
             return;
         }
         Player player = event.getPlayer();
         if (player != null) {
-            if (!canModify(player, ownerOpt.get())) {
+            if (!canModify(player, zoneOpt.get())) {
                 event.setCancelled(true);
-                notifyBlocked(player, ownerOpt.get());
+                notifyBlocked(player, zoneOpt.get());
             }
             return;
         }
@@ -121,7 +123,7 @@ public final class BaseProtectionListener implements Listener {
         if (!isEnabled() || !plugin.getConfig().getBoolean("base-protection.prevent-fire", true)) {
             return;
         }
-        if (getProtectingGuild(event.getBlock()).isPresent()) {
+        if (getProtectionZone(event.getBlock()).isPresent()) {
             event.setCancelled(true);
         }
     }
@@ -161,12 +163,12 @@ public final class BaseProtectionListener implements Listener {
         if (!isEnabled()) {
             return;
         }
-        Optional<Guild> toOwner = getProtectingGuild(event.getToBlock());
-        if (toOwner.isEmpty()) {
+        Optional<ProtectionZone> toZone = getProtectionZone(event.getToBlock());
+        if (toZone.isEmpty()) {
             return;
         }
-        Optional<Guild> fromOwner = getProtectingGuild(event.getBlock());
-        if (fromOwner.isEmpty() || !fromOwner.get().getId().equals(toOwner.get().getId())) {
+        Optional<ProtectionZone> fromZone = getProtectionZone(event.getBlock());
+        if (fromZone.isEmpty() || !fromZone.get().isSameZone(toZone.get())) {
             event.setCancelled(true);
         }
     }
@@ -181,12 +183,12 @@ public final class BaseProtectionListener implements Listener {
             return;
         }
         Block target = source.getRelative(directional.getFacing());
-        Optional<Guild> targetOwner = getProtectingGuild(target);
-        if (targetOwner.isEmpty()) {
+        Optional<ProtectionZone> targetZone = getProtectionZone(target);
+        if (targetZone.isEmpty()) {
             return;
         }
-        Optional<Guild> sourceOwner = getProtectingGuild(source);
-        if (sourceOwner.isEmpty() || !sourceOwner.get().getId().equals(targetOwner.get().getId())) {
+        Optional<ProtectionZone> sourceZone = getProtectionZone(source);
+        if (sourceZone.isEmpty() || !sourceZone.get().isSameZone(targetZone.get())) {
             event.setCancelled(true);
         }
     }
@@ -196,14 +198,14 @@ public final class BaseProtectionListener implements Listener {
         if (!isEnabled()) {
             return;
         }
-        Optional<Guild> ownerOpt = getProtectingGuild(event.getBlock());
-        if (ownerOpt.isEmpty()) {
+        Optional<ProtectionZone> zoneOpt = getProtectionZone(event.getBlock());
+        if (zoneOpt.isEmpty()) {
             return;
         }
         if (event.getEntity() instanceof Player player) {
-            if (!canModify(player, ownerOpt.get())) {
+            if (!canModify(player, zoneOpt.get())) {
                 event.setCancelled(true);
-                notifyBlocked(player, ownerOpt.get());
+                notifyBlocked(player, zoneOpt.get());
             }
             return;
         }
@@ -215,15 +217,15 @@ public final class BaseProtectionListener implements Listener {
         if (!isEnabled()) {
             return;
         }
-        Optional<Guild> ownerOpt = getProtectingGuild(event.getEntity().getLocation().getBlock());
-        if (ownerOpt.isEmpty()) {
+        Optional<ProtectionZone> zoneOpt = getProtectionZone(event.getEntity().getLocation().getBlock());
+        if (zoneOpt.isEmpty()) {
             return;
         }
         Player actor = resolvePlayerActor(event.getRemover());
         if (actor != null) {
-            if (!canModify(actor, ownerOpt.get())) {
+            if (!canModify(actor, zoneOpt.get())) {
                 event.setCancelled(true);
-                notifyBlocked(actor, ownerOpt.get());
+                notifyBlocked(actor, zoneOpt.get());
             }
             return;
         }
@@ -253,15 +255,15 @@ public final class BaseProtectionListener implements Listener {
         if (!isProtectedEntity(target)) {
             return;
         }
-        Optional<Guild> ownerOpt = getProtectingGuild(target.getLocation().getBlock());
-        if (ownerOpt.isEmpty()) {
+        Optional<ProtectionZone> zoneOpt = getProtectionZone(target.getLocation().getBlock());
+        if (zoneOpt.isEmpty()) {
             return;
         }
         Player actor = resolvePlayerActor(event.getDamager());
         if (actor != null) {
-            if (!canModify(actor, ownerOpt.get())) {
+            if (!canModify(actor, zoneOpt.get())) {
                 event.setCancelled(true);
-                notifyBlocked(actor, ownerOpt.get());
+                notifyBlocked(actor, zoneOpt.get());
             }
             return;
         }
@@ -278,10 +280,10 @@ public final class BaseProtectionListener implements Listener {
         Block block = event.getClickedBlock();
         if (event.getAction() == Action.PHYSICAL) {
             if (block.getType() == Material.FARMLAND || Tag.PRESSURE_PLATES.isTagged(block.getType())) {
-                Optional<Guild> ownerOpt = getProtectingGuild(block);
-                if (ownerOpt.isPresent() && !canModify(event.getPlayer(), ownerOpt.get())) {
+                Optional<ProtectionZone> zoneOpt = getProtectionZone(block);
+                if (zoneOpt.isPresent() && !canModify(event.getPlayer(), zoneOpt.get())) {
                     if (!plugin.getConfig().getBoolean("base-protection.block-ally-interaction", false)
-                            && isAlly(event.getPlayer(), ownerOpt.get())
+                            && isAlly(event.getPlayer(), zoneOpt.get())
                             && block.getType() != Material.FARMLAND) {
                         return;
                     }
@@ -299,20 +301,20 @@ public final class BaseProtectionListener implements Listener {
         if (!isProtectedInteractiveBlock(block)) {
             return;
         }
-        Optional<Guild> ownerOpt = getProtectingGuild(block);
-        if (ownerOpt.isEmpty()) {
+        Optional<ProtectionZone> zoneOpt = getProtectionZone(block);
+        if (zoneOpt.isEmpty()) {
             return;
         }
-        Guild owner = ownerOpt.get();
+        ProtectionZone zone = zoneOpt.get();
         Player player = event.getPlayer();
-        if (canModify(player, owner)) {
+        if (canModify(player, zone)) {
             return;
         }
-        if (!plugin.getConfig().getBoolean("base-protection.block-ally-interaction", false) && isAlly(player, owner)) {
+        if (!plugin.getConfig().getBoolean("base-protection.block-ally-interaction", false) && isAlly(player, zone)) {
             return;
         }
         event.setCancelled(true);
-        notifyBlocked(player, owner);
+        notifyBlocked(player, zone);
     }
 
     @EventHandler
@@ -326,7 +328,7 @@ public final class BaseProtectionListener implements Listener {
         }
         Iterator<Block> it = blocks.iterator();
         while (it.hasNext()) {
-            if (getProtectingGuild(it.next()).isPresent()) {
+            if (getProtectionZone(it.next()).isPresent()) {
                 it.remove();
             }
         }
@@ -336,45 +338,88 @@ public final class BaseProtectionListener implements Listener {
         if (!isEnabled()) {
             return true;
         }
-        Optional<Guild> ownerOpt = getProtectingGuild(block);
-        if (ownerOpt.isEmpty()) {
+        Optional<ProtectionZone> zoneOpt = getProtectionZone(block);
+        if (zoneOpt.isEmpty()) {
             return true;
         }
-        Guild owner = ownerOpt.get();
-        if (canModify(player, owner)) {
+        ProtectionZone zone = zoneOpt.get();
+        if (canModify(player, zone)) {
             return true;
         }
-        notifyBlocked(player, owner);
+        notifyBlocked(player, zone);
         return false;
     }
 
     private boolean isEnabled() {
+        return isBaseProtectionEnabled() || isSpawnProtectionEnabled();
+    }
+
+    private boolean isBaseProtectionEnabled() {
         return plugin.getConfig().getBoolean("base-protection.enabled", true);
     }
 
-    private Optional<Guild> getProtectingGuild(Block block) {
+    private boolean isSpawnProtectionEnabled() {
+        return plugin.getConfig().getBoolean("spawn-protection.enabled", true);
+    }
+
+    private int getSpawnProtectionRadius() {
+        return plugin.getConfig().getInt("spawn-protection.radius",
+                plugin.getConfig().getInt("base-protection.radius", 100));
+    }
+
+    public static boolean isWithinRadius(int x, int z, int centerX, int centerZ, int radius) {
+        return radius >= 0 && Math.abs(x - centerX) <= radius && Math.abs(z - centerZ) <= radius;
+    }
+
+    private boolean isInsideSpawnSafeArea(World world, int x, int z) {
+        if (!isSpawnProtectionEnabled() || world == null || world.getEnvironment() != World.Environment.NORMAL) {
+            return false;
+        }
+        int radius = getSpawnProtectionRadius();
+        if (radius < 0) {
+            return false;
+        }
+        org.bukkit.Location spawn = world.getSpawnLocation();
+        return isWithinRadius(x, z, spawn.getBlockX(), spawn.getBlockZ(), radius);
+    }
+
+    private Optional<ProtectionZone> getProtectionZone(Block block) {
         if (block == null) {
             return Optional.empty();
         }
-        return guildManager.getGuildProtecting(block.getWorld().getName(), block.getX(), block.getZ());
+        World world = block.getWorld();
+        if (isInsideSpawnSafeArea(world, block.getX(), block.getZ())) {
+            return Optional.of(ProtectionZone.spawn(world.getName()));
+        }
+        if (!isBaseProtectionEnabled()) {
+            return Optional.empty();
+        }
+        return guildManager.getGuildProtecting(world.getName(), block.getX(), block.getZ())
+                .map(ProtectionZone::fromGuild);
     }
 
-    private boolean canModify(Player player, Guild owner) {
+    private boolean canModify(Player player, ProtectionZone zone) {
         if (player.hasPermission("lostguilds.admin") || player.hasPermission("lostguilds.bypass")) {
             return true;
         }
-        return owner.hasMember(player.getUniqueId());
+        if (zone.isSpawn()) {
+            return false;
+        }
+        return zone.guild().hasMember(player.getUniqueId());
     }
 
-    private boolean isAlly(Player player, Guild owner) {
+    private boolean isAlly(Player player, ProtectionZone zone) {
+        if (zone.isSpawn()) {
+            return false;
+        }
         Optional<Guild> playerGuildOpt = guildManager.getGuildOf(player.getUniqueId());
         if (playerGuildOpt.isEmpty()) {
             return false;
         }
-        return guildManager.getRelation(playerGuildOpt.get().getId(), owner.getId()) == GuildRelationType.ALLY;
+        return guildManager.getRelation(playerGuildOpt.get().getId(), zone.guild().getId()) == GuildRelationType.ALLY;
     }
 
-    private void notifyBlocked(Player player, Guild owner) {
+    private void notifyBlocked(Player player, ProtectionZone zone) {
         int cooldownSeconds = Math.max(0, plugin.getConfig().getInt("base-protection.notify-cooldown-seconds", 3));
         long now = System.currentTimeMillis();
         Long last = notifyCooldowns.get(player.getUniqueId());
@@ -382,7 +427,11 @@ public final class BaseProtectionListener implements Listener {
             return;
         }
         notifyCooldowns.put(player.getUniqueId(), now);
-        player.sendActionBar(visualManager.colorize("&cÁrea protegida pela guilda &f" + owner.getName() + "&c!"));
+        if (zone.isSpawn()) {
+            player.sendActionBar(visualManager.colorize("&cÁrea protegida pelo &fSpawn do Mundo&c!"));
+        } else {
+            player.sendActionBar(visualManager.colorize("&cÁrea protegida pela guilda &f" + zone.guild().getName() + "&c!"));
+        }
     }
 
     private boolean isProtectedInteractiveBlock(Block block) {
@@ -412,24 +461,24 @@ public final class BaseProtectionListener implements Listener {
     }
 
     private boolean isPistonCrossingProtectedBorder(Block piston, List<Block> movedBlocks, BlockFace direction) {
-        Optional<Guild> pistonOwner = getProtectingGuild(piston);
+        Optional<ProtectionZone> pistonZone = getProtectionZone(piston);
         for (Block moved : movedBlocks) {
-            if (isBlockProtectedAgainstPiston(moved, pistonOwner)) {
+            if (isBlockProtectedAgainstPiston(moved, pistonZone)) {
                 return true;
             }
-            if (isBlockProtectedAgainstPiston(moved.getRelative(direction), pistonOwner)) {
+            if (isBlockProtectedAgainstPiston(moved.getRelative(direction), pistonZone)) {
                 return true;
             }
         }
-        return isBlockProtectedAgainstPiston(piston.getRelative(direction), pistonOwner);
+        return isBlockProtectedAgainstPiston(piston.getRelative(direction), pistonZone);
     }
 
-    private boolean isBlockProtectedAgainstPiston(Block block, Optional<Guild> pistonOwner) {
-        Optional<Guild> blockOwner = getProtectingGuild(block);
-        if (blockOwner.isEmpty()) {
+    private boolean isBlockProtectedAgainstPiston(Block block, Optional<ProtectionZone> pistonZone) {
+        Optional<ProtectionZone> blockZone = getProtectionZone(block);
+        if (blockZone.isEmpty()) {
             return false;
         }
-        return pistonOwner.isEmpty() || !pistonOwner.get().getId().equals(blockOwner.get().getId());
+        return pistonZone.isEmpty() || !pistonZone.get().isSameZone(blockZone.get());
     }
 
     private boolean isEntityInteractionBlocked(Player player, Entity entity) {
@@ -439,19 +488,33 @@ public final class BaseProtectionListener implements Listener {
         if (!isProtectedEntity(entity)) {
             return false;
         }
-        Optional<Guild> ownerOpt = getProtectingGuild(entity.getLocation().getBlock());
-        if (ownerOpt.isEmpty()) {
+        Optional<ProtectionZone> zoneOpt = getProtectionZone(entity.getLocation().getBlock());
+        if (zoneOpt.isEmpty()) {
             return false;
         }
-        Guild owner = ownerOpt.get();
-        if (canModify(player, owner)) {
+        ProtectionZone zone = zoneOpt.get();
+        if (canModify(player, zone)) {
             return false;
         }
-        if (!plugin.getConfig().getBoolean("base-protection.block-ally-interaction", false) && isAlly(player, owner)) {
+        if (!plugin.getConfig().getBoolean("base-protection.block-ally-interaction", false) && isAlly(player, zone)) {
             return false;
         }
-        notifyBlocked(player, owner);
+        notifyBlocked(player, zone);
         return true;
+    }
+
+    private record ProtectionZone(String id, Guild guild, boolean isSpawn) {
+        static ProtectionZone spawn(String worldName) {
+            return new ProtectionZone("spawn:" + worldName.toLowerCase(Locale.ROOT), null, true);
+        }
+
+        static ProtectionZone fromGuild(Guild guild) {
+            return new ProtectionZone("guild:" + guild.getId(), guild, false);
+        }
+
+        boolean isSameZone(ProtectionZone other) {
+            return other != null && id.equals(other.id);
+        }
     }
 
     private boolean isProtectedEntity(Entity entity) {
